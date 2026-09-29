@@ -39,9 +39,10 @@ class Store:
         if fetched.returncode != 0:
             return "the remote could not be reached: " + fetched.stderr.strip()
         merged = self.git("merge", "--ff-only", "-q", "@{u}", check=False)
-        if merged.returncode == 0:
-            return None
-        self.rebase()
+        if merged.returncode != 0:
+            self.rebase()
+        elif self.git("rev-list", "--count", "@{u}..HEAD").stdout.strip() != "0":
+            return self.push()
         return None
 
     def rebase(self):

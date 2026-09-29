@@ -139,6 +139,12 @@ class Syncing(unittest.TestCase):
         self.assertIn("not pushed", said)
         self.assertEqual(log(self.a)[0], "reword x")
 
+    def test_a_commit_left_local_goes_out_with_the_next_search(self):
+        self.offline(self.edit("a/x", "x text", "x mine", "mine"))
+        self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "seed")
+        service(self.b).read("", "looking")
+        self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "mine")
+
 
 class Starting(unittest.TestCase):
     def test_init_makes_a_store_holding_only_its_root(self):

@@ -30,7 +30,7 @@ two machines have written while apart, the server replays this machine's writes 
 remote's; it keeps the result only if git finds no node changed on both sides and the combined tree
 breaks no limit and leaves no stray folder. Otherwise it puts the store back as it was and takes no
 write until a person reconciles the two. A remote that cannot be reached leaves the commit local,
-to go out with the next push.
+to go out with the next search or write.
 
 Requires Python 3.11 or later and git, on macOS or Linux.
 
