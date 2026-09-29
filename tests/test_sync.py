@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bcontext.cli import clone, remote
+from bcontext.cli import clone, init, remote
 from bcontext.service import Refused
 
 from helpers import TREE_SPEC, descend, log, make_store, service
@@ -57,17 +57,79 @@ class Syncing(unittest.TestCase):
             mine.edit("a/x", v, "x text", "x mine", "mine")
         self.assertEqual(log(self.b)[0], "theirs")
 
-    def test_a_diverged_store_takes_no_write(self):
-        theirs = service(self.a)
-        tv = descend(theirs, "a/y")["version"]
-        theirs.edit("a/y", tv, "y text", "y theirs", "theirs")
-        with open(os.path.join(self.b, "b", "README.md"), "w") as f:
-            f.write("b by hand")
-        git(self.b, "commit", "-q", "-am", "by hand")
+    def offline(self, write):
+        url = git(self.b, "remote", "get-url", "origin").strip()
+        git(self.b, "remote", "set-url", "origin", os.path.join(self.bare, "gone"))
+        write(service(self.b))
+        git(self.b, "remote", "set-url", "origin", url)
+
+    def diverge(self, theirs, mine):
+        theirs(service(self.a))
+        self.offline(mine)
+        return git(self.b, "rev-parse", "HEAD").strip()
+
+    def edit(self, path, old, new, why):
+        def write(svc):
+            svc.edit(path, descend(svc, path)["version"], old, new, why)
+        return write
+
+    def make(self, path, why):
+        def write(svc):
+            descend(svc, path.rsplit("/", 1)[0])
+            svc.create(path, path + " text", [], why)
+        return write
+
+    def test_writes_to_different_nodes_on_two_machines_both_stand(self):
+        self.diverge(self.edit("a/y", "y text", "y theirs", "theirs"),
+                     self.edit("b", "b text", "b mine", "mine"))
         mine = service(self.b)
-        v = descend(mine, "a/x")["version"]
-        with self.assertRaisesRegex(Refused, "diverged"):
-            mine.edit("a/x", v, "x text", "x mine", "mine")
+        said = mine.edit("a/x", descend(mine, "a/x")["version"], "x text", "x mine", "later")
+        self.assertNotIn("not pushed", said)
+        self.assertEqual(log(self.b)[:4], ["later", "mine", "theirs", "seed"])
+        self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "later")
+        self.assertEqual(descend(service(self.a), "a/y")["text"], "y theirs")
+
+    def test_a_read_brings_the_other_machine_in_and_pushes_its_own(self):
+        self.diverge(self.edit("a/y", "y text", "y theirs", "theirs"),
+                     self.edit("b", "b text", "b mine", "mine"))
+        self.assertEqual(descend(service(self.b), "a/y")["text"], "y theirs")
+        self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "mine")
+
+    def test_the_same_node_changed_on_two_machines_is_left_for_a_person(self):
+        head = self.diverge(self.edit("a/x", "x text", "x theirs", "theirs"),
+                            self.edit("a/x", "x text", "x mine", "mine"))
+        mine = service(self.b)
+        with self.assertRaisesRegex(Refused, "both changed a/x;.*reconciled by hand"):
+            mine.edit("b", descend(mine, "b")["version"], "b text", "b mine", "later")
+        self.assertEqual(git(self.b, "rev-parse", "HEAD").strip(), head)
+        self.assertFalse(os.path.exists(os.path.join(self.b, ".git", "rebase-merge")))
+        self.assertEqual(git(self.b, "status", "--porcelain"), "")
+
+    def test_writes_that_break_a_limit_together_are_left_for_a_person(self):
+        with open(os.path.join(self.a, "bcontext.toml")) as f:
+            toml = f.read().replace("max_children = 6", "max_children = 3")
+        with open(os.path.join(self.a, "bcontext.toml"), "w") as f:
+            f.write(toml)
+        git(self.a, "commit", "-q", "-am", "three children")
+        git(self.a, "push", "-q")
+        git(self.b, "pull", "-q")
+        head = self.diverge(self.make("a/z", "theirs"), self.make("a/w", "mine"))
+        mine = service(self.b)
+        with self.assertRaisesRegex(Refused, "cannot both stand: together a would have 4 children"):
+            mine.edit("b", descend(mine, "b")["version"], "b text", "b mine", "later")
+        self.assertEqual(git(self.b, "rev-parse", "HEAD").strip(), head)
+
+    def test_a_child_left_under_a_moved_node_is_left_for_a_person(self):
+        def move(svc):
+            descend(svc, "a/x")
+            descend(svc, "b")
+            svc.move("a/x", "b/x", "theirs")
+        head = self.diverge(move, self.make("a/x/k", "mine"))
+        mine = service(self.b)
+        with self.assertRaisesRegex(Refused, "a/x: a folder with no README.md"):
+            mine.edit("b", descend(mine, "b")["version"], "b text", "b mine", "later")
+        self.assertEqual(git(self.b, "rev-parse", "HEAD").strip(), head)
+        self.assertEqual(git(self.b, "status", "--porcelain"), "")
 
     def test_an_unreachable_remote_leaves_the_commit_local(self):
         git(self.a, "remote", "set-url", "origin", os.path.join(self.bare, "gone"))
@@ -76,6 +138,22 @@ class Syncing(unittest.TestCase):
         said = svc.edit("a/x", v, "x text", "x words", "reword x")
         self.assertIn("not pushed", said)
         self.assertEqual(log(self.a)[0], "reword x")
+
+
+class Starting(unittest.TestCase):
+    def test_init_makes_a_store_holding_only_its_root(self):
+        d = os.path.join(tempfile.mkdtemp(prefix="bcontext-init-"), "store")
+        quietly(init, d, "where it starts")
+        svc = service(d)
+        root = svc.read("", "looking")
+        self.assertEqual((root["text"], root["children"]), ("where it starts\n", []))
+        svc.create("first", "first text", [], "the first node")
+        self.assertEqual(log(d), ["the first node", "a new tree"])
+
+    def test_init_never_writes_over_a_store(self):
+        d = make_store(TREE_SPEC)
+        with self.assertRaisesRegex(SystemExit, "not empty"):
+            quietly(init, d, "again")
 
 
 class Room(unittest.TestCase):

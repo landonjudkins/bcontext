@@ -184,5 +184,16 @@ def worsened(before, after, limits):
     return out
 
 
+def worsened_between(before, after, limits):
+    def by_path(tree):
+        nodes = {n.key: n for n in tree.nodes()}
+        return {(kind, nodes[key].path): (amount, nodes[key])
+                for (kind, key), amount in violations(tree, limits).items()}
+    old = by_path(before)
+    return [describe(kind, node, limits)
+            for (kind, path), (amount, node) in sorted(by_path(after).items(), key=lambda kv: kv[0])
+            if amount > old.get((kind, path), (0, None))[0]]
+
+
 def unhealthy_keys(tree, limits):
     return {key for kind, key in violations(tree, limits) if kind == "balance"}

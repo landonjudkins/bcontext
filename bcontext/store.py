@@ -4,7 +4,8 @@ import os
 import subprocess
 
 from .config import CONFIG_FILE, load
-from .tree import JOURNAL_FILE, NAME, TEXT_FILE, Node, Tree, join, split
+from .tree import (JOURNAL_FILE, NAME, TEXT_FILE, Node, Tree, join, name_of, parent_of, show, split,
+                   worsened_between)
 
 
 class StoreError(Exception):
@@ -38,10 +39,43 @@ class Store:
         if fetched.returncode != 0:
             return "the remote could not be reached: " + fetched.stderr.strip()
         merged = self.git("merge", "--ff-only", "-q", "@{u}", check=False)
-        if merged.returncode != 0:
-            raise StoreError("the store and its remote have diverged, so nothing can be written until "
-                             "they are reconciled by hand")
+        if merged.returncode == 0:
+            return None
+        self.rebase()
         return None
+
+    def rebase(self):
+        by_hand = "nothing can be written until the store and its remote are reconciled by hand"
+        if self.dirty():
+            raise StoreError(f"the store has diverged from its remote and has changes made outside "
+                             f"bcontext; {by_hand}")
+        mine = self.git("rev-parse", "HEAD").stdout.strip()
+        theirs = self.git("rev-parse", "@{u}").stdout.strip()
+        if self.git("rebase", "-q", theirs, check=False).returncode != 0:
+            both = self.git("diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
+            self.git("rebase", "--abort", check=False)
+            nodes = sorted({show(parent_of(n)) if n.endswith(TEXT_FILE) else n for n in both})
+            raise StoreError(f"this machine and the remote both changed {', '.join(nodes) or 'the same files'}; "
+                             f"{by_hand}")
+        broken = self.strays() + worsened_between(self.load_at(theirs), self.load(), self.config.limits)
+        if broken:
+            self.git("reset", "-q", "--hard", mine)
+            raise StoreError("this machine's writes and the remote's cannot both stand: together "
+                             + "; ".join(broken) + f"; {by_hand}")
+        self.push()
+
+    def load_at(self, commit):
+        names = self.git("ls-tree", "-r", "--name-only", commit).stdout.split("\n")
+        texts = {}
+        for n in names:
+            if n == TEXT_FILE or n.endswith("/" + TEXT_FILE):
+                texts[parent_of(n)] = self.git("show", f"{commit}:{n}").stdout
+        tree = Tree(Node("", texts.get("", "")))
+        for path in sorted(texts, key=lambda p: (len(split(p)), p)):
+            parent = tree.find(parent_of(path)) if path else None
+            if parent is not None and not name_of(path).startswith("."):
+                parent.add(Node(name_of(path), texts[path]))
+        return tree
 
     def push(self):
         if not self.upstream():

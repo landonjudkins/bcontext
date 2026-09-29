@@ -1,14 +1,29 @@
 [project]
 name = "bcontext"
 version = "0.1.0"
+description = "An MCP server that keeps a project's documentation as one bounded tree, read by descent and written only where it was read"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Landon Judkins" }]
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.2"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Documentation",
+    "Topic :: Software Development :: Documentation",
+]
+
+[project.urls]
+Repository = "https://github.com/landonjudkins/bcontext"
 
 [project.scripts]
 bcontext = "bcontext.cli:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

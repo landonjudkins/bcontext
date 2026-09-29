@@ -1,48 +1,139 @@
 # bcontext
 
-An MCP server that owns one documentation tree and refuses any read or write that would break its
-rules. The tree is a store: a git repository, outside any project, holding one folder per node with
-its text in `README.md`. Every write is one commit. Each node's journal of visits is a gitignored
-`.journal` file beside its text.
+An MCP server that keeps a project's documentation as one tree of short nodes, and refuses any read
+or write that would break the tree's rules.
 
-## Install
+Agents working on a long project lose track of its documentation in two ways: they read too little
+of it before writing, and what they write piles up until nothing can be found. bcontext closes both
+routes. Reading is a descent from the root, one node at a time, so an agent always arrives at a
+node by way of what sits above it. A write is refused unless the agent has read, at their current
+versions, the node, its ancestors and what lies just below it. And every write is held to limits on
+a node's length, its number of children, the tree's depth and its balance, so the tree cannot grow
+into a heap.
+
+## How it is built
+
+The tree lives in a **store**: a git repository outside any project, holding one folder per node
+with its text in `README.md`. Every write is one commit, and its message is the writer's one-line
+reason. Each node also keeps a journal of the searches that passed through it, in a gitignored
+`.journal` file beside its text, for whoever maintains the tree.
+
+Each agent session starts its own server process over standard input and output, as MCP clients do
+for local servers. The processes share nothing in memory: all shared state is in the store, and a
+file lock orders their writes. What a session has read, and at which versions, is held by its own
+process, because that is what entitles that session, and no other, to write.
+
+A store may have a git remote, and then several machines share one tree. The server pulls before
+every write and at the start of every search, and pushes after every commit. A write whose reads
+were overtaken by another machine is refused on its stale version, and the writer reads again. When
+two machines have written while apart, the server replays this machine's writes on top of the
+remote's; it keeps the result only if git finds no node changed on both sides and the combined tree
+breaks no limit and leaves no stray folder. Otherwise it puts the store back as it was and takes no
+write until a person reconciles the two. A remote that cannot be reached leaves the commit local,
+to go out with the next push.
+
+Requires Python 3.11 or later and git, on macOS or Linux.
+
+## Starting a tree
+
+Install the server:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e .
+git clone https://github.com/landonjudkins/bcontext.git
+python3 -m venv bcontext/.venv
+bcontext/.venv/bin/pip install -e bcontext
 ```
 
-## Use
+Make a store holding only a root, and, if the tree should follow you across machines, give it an
+empty git repository as its remote:
 
 ```bash
-.venv/bin/bcontext import <folder-per-node tree> <new store> [--drop REGEX] [--config FILE]
-.venv/bin/bcontext remote <store> <git url>
-.venv/bin/bcontext clone <git url> <new store>
-.venv/bin/bcontext serve --store <store>
+bcontext/.venv/bin/bcontext init ~/.bcontext/myproject --text "What this project is, and where to look first."
+bcontext/.venv/bin/bcontext remote ~/.bcontext/myproject git@github.com:you/myproject-docs.git
 ```
 
-Import and clone print any limit the store already breaks; the server refuses every write that
-would make one worse, so those are the only two ways one can enter. A read reports when its node is
-nearly full or would refuse a new child.
+On another machine, take a copy of it instead:
 
-A store with a remote stays in step with it: the server pulls before every write and at the start
-of every search, and pushes after every commit. A write whose reads were overtaken by another
-machine is refused on its stale version. A store that has diverged from its remote takes no write
-until it is reconciled by hand; an unreachable remote leaves the commit local, to go out with the
-next push.
+```bash
+bcontext/.venv/bin/bcontext clone git@github.com:you/myproject-docs.git ~/.bcontext/myproject
+```
 
-A project registers the server in its `.mcp.json`:
+Register the server in the project's `.mcp.json`:
 
 ```json
-{"mcpServers": {"bcontext": {"command": "/path/to/bcontext/.venv/bin/bcontext",
-                             "args": ["serve", "--store", "/path/to/store"]}}}
+{
+  "mcpServers": {
+    "bcontext": {
+      "command": "${HOME}/bcontext/.venv/bin/bcontext",
+      "args": ["serve", "--store", "${HOME}/.bcontext/myproject"]
+    }
+  }
+}
 ```
 
-The store's `bcontext.toml` holds its limits, the rules on who may write, and any text patterns it
-refuses. Without one, the defaults in `bcontext/config.py` apply.
+From then on the tree is written only through the server. Its instructions tell an agent how to
+read and write, so the project needs to say no more than that its documentation starts at `read("")`.
 
-## Test
+An existing folder-per-node tree, each folder holding a `README.md`, can be brought in whole instead
+of starting from a root:
+
+```bash
+bcontext/.venv/bin/bcontext import docs/ ~/.bcontext/myproject [--drop REGEX] [--config FILE]
+```
+
+Import and clone print any limit the store already breaks. Those are the only ways one can enter,
+since the server refuses every write that would make a broken limit worse.
+
+## The tools
+
+| Tool | What it does |
+|---|---|
+| `read` | Reads one node whole, stating what you are looking for and what the last node gave you. A node opens only once its parent has been read in the same search. The reply says when the node is nearly full or would refuse a new child. |
+| `finish` | Ends a search with a verdict on the last node read. |
+| `edit` | Replaces one passage of a node's text. |
+| `create` | Makes a new node, optionally taking some of its new siblings as its children. |
+| `delete` | Removes a node; its children move up to its parent. |
+| `move` | Moves or renames a node with everything below it. |
+| `read_journal`, `clear_journal` | Read or clear the record of searches that passed through a node. |
+
+Every write takes a one-line reason, which becomes its commit message.
+
+## Settings
+
+A store's `bcontext.toml` holds its rules. These are the defaults:
+
+```toml
+[limits]
+max_children = 6        # children per node
+max_chars = 6000        # characters per node
+max_depth = 8           # levels below the root
+branching = 2.5         # with slack, how deep a subtree of a given size may be
+slack = 1
+reason_chars = 100      # length of a search's reason or a write's why
+
+[qualify]
+stale = true            # refuse a write when something below was read at an older version
+window = 1              # levels below a node that must be read before writing it
+catch_up = 2            # levels below that changed since the node was last written, and must be read
+mastery_alpha = 0.0     # an optional score of how much of the subtree was read
+mastery_target = 0.0
+```
+
+It can also refuse text patterns anywhere but in named branches:
+
+```toml
+[[refuse]]
+pattern = '(^|[^0-9])20[0-9]{2}-[01][0-9]-[0-3][0-9]([^0-9]|$)'
+message = "a date belongs in the plan, not in the documentation"
+except_under = ["process/the-plan"]
+```
+
+## Tests
 
 ```bash
 cd tests && ../.venv/bin/python -m unittest discover -s .
 ```
+
+## License
+
+MIT.

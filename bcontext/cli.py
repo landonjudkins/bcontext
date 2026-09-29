@@ -39,6 +39,16 @@ def import_tree(source, target, drop=None, config_file=None):
         with open(os.path.join(out, TEXT_FILE), "w", encoding="utf-8") as fh:
             fh.write(text)
         copied += 1
+    seal(target, f"import {copied} nodes from {source}", config_file)
+    print(f"imported {copied} nodes into {target}; dropped {dropped} matching line(s)")
+    if skipped:
+        print(f"{len(skipped)} item(s) in the source were not nodes and were left behind:")
+        for s in skipped:
+            print(f"  {s}")
+    report(target)
+
+
+def seal(target, message, config_file=None):
     with open(os.path.join(target, ".gitignore"), "w") as fh:
         fh.write(".journal\n")
     if config_file:
@@ -46,15 +56,19 @@ def import_tree(source, target, drop=None, config_file=None):
     else:
         with open(os.path.join(target, CONFIG_FILE), "w") as fh:
             fh.write(render(Config()))
-    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."],
-                 ["commit", "-q", "-m", f"import {copied} nodes from {source}"]):
+    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."], ["commit", "-q", "-m", message]):
         subprocess.run(["git", "-C", target, *args], check=True)
-    print(f"imported {copied} nodes into {target}; dropped {dropped} matching line(s)")
-    if skipped:
-        print(f"{len(skipped)} item(s) in the source were not nodes and were left behind:")
-        for s in skipped:
-            print(f"  {s}")
-    report(target)
+
+
+def init(target, text, config_file=None):
+    target = os.path.abspath(os.path.expanduser(target))
+    if os.path.exists(target) and os.listdir(target):
+        raise SystemExit(f"{target} exists and is not empty; init never writes over a store")
+    os.makedirs(target, exist_ok=True)
+    with open(os.path.join(target, TEXT_FILE), "w", encoding="utf-8") as fh:
+        fh.write(text.rstrip("\n") + "\n")
+    seal(target, "a new tree", config_file)
+    print(f"a new store at {target}, holding only its root")
 
 
 def report(target):
@@ -94,6 +108,11 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="run the MCP server over standard input and output")
     serve.add_argument("--store", default=os.environ.get("BCONTEXT_STORE"))
+    ini = sub.add_parser("init", help="make a new store holding only a root")
+    ini.add_argument("store")
+    ini.add_argument("--text", default="The root of this project's documentation.",
+                     help="the root's text")
+    ini.add_argument("--config", help="a bcontext.toml to use instead of the defaults")
     imp = sub.add_parser("import", help="copy a folder-per-node tree into a new store")
     imp.add_argument("source")
     imp.add_argument("store")
@@ -111,6 +130,8 @@ def main(argv=None):
             raise SystemExit("serve needs --store or BCONTEXT_STORE")
         from .server import build
         build(args.store).run("stdio")
+    elif args.command == "init":
+        init(args.store, args.text, args.config)
     elif args.command == "import":
         import_tree(args.source, args.store, args.drop, args.config)
     elif args.command == "remote":
