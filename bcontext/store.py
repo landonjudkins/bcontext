@@ -1,0 +1,121 @@
+import contextlib
+import fcntl
+import os
+import subprocess
+
+from .config import CONFIG_FILE, load
+from .tree import JOURNAL_FILE, NAME, TEXT_FILE, Node, Tree, join, split
+
+
+class StoreError(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, directory):
+        self.dir = os.path.abspath(os.path.expanduser(directory))
+        if not os.path.isdir(os.path.join(self.dir, ".git")):
+            raise StoreError(f"{self.dir} is not a bcontext store: it has no git repository")
+        if not os.path.isfile(os.path.join(self.dir, TEXT_FILE)):
+            raise StoreError(f"{self.dir} is not a bcontext store: it has no root text")
+        self.config = load(self.dir)
+
+    def git(self, *args, check=True):
+        out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True)
+        if check and out.returncode != 0:
+            raise StoreError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
+        return out.stdout
+
+    @contextlib.contextmanager
+    def locked(self):
+        with open(os.path.join(self.dir, ".git", "bcontext.lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+    def folder(self, path):
+        return os.path.join(self.dir, *split(path))
+
+    def load(self):
+        root = Node("", self._text(self.dir))
+        self._load_children(root, self.dir)
+        return Tree(root)
+
+    def _text(self, folder):
+        with open(os.path.join(folder, TEXT_FILE), encoding="utf-8") as f:
+            return f.read()
+
+    def _load_children(self, node, folder):
+        for entry in sorted(os.listdir(folder)):
+            sub = os.path.join(folder, entry)
+            if entry.startswith(".") or not os.path.isdir(sub):
+                continue
+            if not os.path.isfile(os.path.join(sub, TEXT_FILE)):
+                continue
+            child = node.add(Node(entry, self._text(sub)))
+            self._load_children(child, sub)
+
+    def strays(self):
+        out = []
+        for folder, dirs, files in os.walk(self.dir):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            rel = os.path.relpath(folder, self.dir)
+            rel = "" if rel == "." else rel
+            for d in dirs:
+                if not NAME.match(d):
+                    out.append(f"{join(split(rel) + [d])}: not a valid node name")
+                elif not os.path.isfile(os.path.join(folder, d, TEXT_FILE)):
+                    out.append(f"{join(split(rel) + [d])}: a folder with no {TEXT_FILE}")
+            for f in files:
+                if f in (TEXT_FILE, JOURNAL_FILE) or (rel == "" and f in (CONFIG_FILE, ".gitignore")):
+                    continue
+                out.append(f"{join(split(rel) + [f])}: a file that is not part of any node")
+        return out
+
+    def dirty(self):
+        return self.git("status", "--porcelain", "--untracked-files=all").strip()
+
+    def write_text(self, path, text):
+        with open(os.path.join(self.folder(path), TEXT_FILE), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def commit(self, why):
+        self.git("add", "-A", ".")
+        self.git("commit", "-q", "-m", why)
+        return self.git("rev-parse", "--short", "HEAD").strip()
+
+    def last_written(self, path):
+        rel = join(split(path) + [TEXT_FILE])
+        return self.git("log", "-1", "--format=%H", "--", rel).strip()
+
+    def changed_below_since(self, path, commit):
+        prefix = join(split(path))
+        spec = (prefix + "/") if prefix else "."
+        names = self.git("diff", "--name-only", commit, "HEAD", "--", spec).split("\n") if commit else []
+        out = set()
+        own = join(split(path) + [TEXT_FILE])
+        for n in names:
+            if n.endswith("/" + TEXT_FILE) and n != own:
+                out.add(n[: -len(TEXT_FILE) - 1])
+        return out
+
+    def journal_path(self, path):
+        return os.path.join(self.folder(path), JOURNAL_FILE)
+
+    def journal_append(self, path, line):
+        with open(self.journal_path(path), "a", encoding="utf-8") as f:
+            f.write(line.rstrip("\n") + "\n")
+
+    def journal_read(self, path):
+        p = self.journal_path(path)
+        if not os.path.exists(p):
+            return ""
+        with open(p, encoding="utf-8") as f:
+            return f.read()
+
+    def journal_clear(self, path):
+        p = self.journal_path(path)
+        if os.path.exists(p):
+            os.remove(p)
