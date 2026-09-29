@@ -21,10 +21,33 @@ class Store:
         self.config = load(self.dir)
 
     def git(self, *args, check=True):
-        out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True)
+        out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True,
+                             env=os.environ | {"GIT_TERMINAL_PROMPT": "0"}, timeout=60)
         if check and out.returncode != 0:
             raise StoreError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
-        return out.stdout
+        return out
+
+    def upstream(self):
+        out = self.git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False)
+        return out.stdout.strip() if out.returncode == 0 else ""
+
+    def pull(self):
+        if not self.upstream():
+            return None
+        fetched = self.git("fetch", "-q", check=False)
+        if fetched.returncode != 0:
+            return "the remote could not be reached: " + fetched.stderr.strip()
+        merged = self.git("merge", "--ff-only", "-q", "@{u}", check=False)
+        if merged.returncode != 0:
+            raise StoreError("the store and its remote have diverged, so nothing can be written until "
+                             "they are reconciled by hand")
+        return None
+
+    def push(self):
+        if not self.upstream():
+            return None
+        pushed = self.git("push", "-q", check=False)
+        return None if pushed.returncode == 0 else pushed.stderr.strip()
 
     @contextlib.contextmanager
     def locked(self):
@@ -75,7 +98,7 @@ class Store:
         return out
 
     def dirty(self):
-        return self.git("status", "--porcelain", "--untracked-files=all").strip()
+        return self.git("status", "--porcelain", "--untracked-files=all").stdout.strip()
 
     def write_text(self, path, text):
         with open(os.path.join(self.folder(path), TEXT_FILE), "w", encoding="utf-8") as f:
@@ -84,16 +107,16 @@ class Store:
     def commit(self, why):
         self.git("add", "-A", ".")
         self.git("commit", "-q", "-m", why)
-        return self.git("rev-parse", "--short", "HEAD").strip()
+        return self.git("rev-parse", "--short", "HEAD").stdout.strip()
 
     def last_written(self, path):
         rel = join(split(path) + [TEXT_FILE])
-        return self.git("log", "-1", "--format=%H", "--", rel).strip()
+        return self.git("log", "-1", "--format=%H", "--", rel).stdout.strip()
 
     def changed_below_since(self, path, commit):
         prefix = join(split(path))
         spec = (prefix + "/") if prefix else "."
-        names = self.git("diff", "--name-only", commit, "HEAD", "--", spec).split("\n") if commit else []
+        names = self.git("diff", "--name-only", commit, "HEAD", "--", spec).stdout.split("\n") if commit else []
         out = set()
         own = join(split(path) + [TEXT_FILE])
         for n in names:

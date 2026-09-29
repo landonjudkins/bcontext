@@ -16,9 +16,20 @@ python3 -m venv .venv
 
 ```bash
 .venv/bin/bcontext import <folder-per-node tree> <new store> [--drop REGEX] [--config FILE]
-.venv/bin/bcontext check <store>
+.venv/bin/bcontext remote <store> <git url>
+.venv/bin/bcontext clone <git url> <new store>
 .venv/bin/bcontext serve --store <store>
 ```
+
+Import and clone print any limit the store already breaks; the server refuses every write that
+would make one worse, so those are the only two ways one can enter. A read reports when its node is
+nearly full or would refuse a new child.
+
+A store with a remote stays in step with it: the server pulls before every write and at the start
+of every search, and pushes after every commit. A write whose reads were overtaken by another
+machine is refused on its stale version. A store that has diverged from its remote takes no write
+until it is reconciled by hand; an unreachable remote leaves the commit local, to go out with the
+next push.
 
 A project registers the server in its `.mcp.json`:
 

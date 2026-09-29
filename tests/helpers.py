@@ -61,3 +61,6 @@ def log(d):
 def status(d):
     return subprocess.run(["git", "-C", d, "status", "--porcelain", "--untracked-files=all"],
                           capture_output=True, text=True, check=True).stdout
+
+
+TREE_SPEC = {"": "root", "a": "a text", "a/x": "x text", "a/y": "y text", "b": "b text"}

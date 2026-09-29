@@ -1,6 +1,7 @@
 import os
 import secrets
 
+from .store import StoreError
 from .tree import (NAME, Node, join, name_of, parent_of, show, split, unhealthy_keys,
                    version_of, worsened)
 
@@ -63,6 +64,11 @@ class Service:
         path = join(split(path))
         s = self._search(search)
         with self.store.locked():
+            if not path and not s.read:
+                try:
+                    self.store.pull()
+                except StoreError:
+                    pass
             tree = self.store.load()
             node = self._node(tree, path)
             if path and parent_of(path) not in s.read:
@@ -84,7 +90,20 @@ class Service:
             "version": node.version,
             "children": [c.path for c in node.sorted_children()],
             "text": node.text,
+            "room": self._room(tree, node),
         }
+
+    def _room(self, tree, node):
+        notes = []
+        if len(node.text) >= 0.9 * self.limits.max_chars:
+            notes.append(f"{len(node.text)} of {self.limits.max_chars} characters are used")
+        after = tree.copy()
+        made = after.find(node.path).add(Node("-probe", ""))
+        try:
+            self._judge(tree, after, created=made)
+        except Refused as e:
+            notes.append(f"a new child here would be refused: {e}")
+        return notes
 
     def finish(self, previous_verdict, search=None):
         key = search or "main"
@@ -216,9 +235,16 @@ class Service:
         if self.store.dirty():
             raise Refused("the store has changes made outside bcontext; nothing can be written "
                           "until they are committed or undone by hand")
+        try:
+            self.store.pull()
+        except StoreError as e:
+            raise Refused(str(e)) from None
 
     def _done(self, why, what):
         commit = self.store.commit(why)
+        failed = self.store.push()
+        if failed:
+            return f"{what} (commit {commit}, not pushed: {failed})"
         return f"{what} (commit {commit})"
 
     def edit(self, path, version, old, new, why):

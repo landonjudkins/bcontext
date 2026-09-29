@@ -3,11 +3,10 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 
 from .config import CONFIG_FILE, Config, render
 from .store import Store
-from .tree import NAME, TEXT_FILE, allowed_height, show, violations
+from .tree import NAME, TEXT_FILE, describe, violations
 
 
 def import_tree(source, target, drop=None, config_file=None):
@@ -55,41 +54,39 @@ def import_tree(source, target, drop=None, config_file=None):
         print(f"{len(skipped)} item(s) in the source were not nodes and were left behind:")
         for s in skipped:
             print(f"  {s}")
+    report(target)
 
 
-def check(target):
+def report(target):
     store = Store(target)
     tree = store.load()
     lim = store.config.limits
-    nodes = tree.nodes()
-    found = violations(tree, lim)
-    by_key = {n.key: n for n in nodes}
-    print(f"{len(nodes)} nodes in {store.dir}")
-    print(f"limits: {lim.max_children} children, {lim.max_chars} characters, depth {lim.max_depth}, "
-          f"branching {lim.branching}, slack {lim.slack}")
-    chars = sorted(len(n.text) for n in nodes)
-    print(f"largest node {chars[-1]} characters, median {chars[len(chars) // 2]}; "
-          f"deepest {max(n.depth() for n in nodes)} levels; "
-          f"most children {max(len(n.children) for n in nodes)}")
-    at_limit = [n for n in nodes if n.size() > 1 and n.height() == allowed_height(n.size(), lim)]
-    print(f"{len(found)} violation(s) of {len(nodes)} nodes; {len(at_limit)} subtree(s) exactly at "
-          "their balance allowance")
-    for (kind, key), amount in sorted(found.items(), key=lambda kv: by_key[kv[0][1]].path):
-        n = by_key[key]
-        if kind == "balance":
-            print(f"  too deep: {show(n.path)} holds {n.size()} nodes {n.height()} levels deep; "
-                  f"allowed {allowed_height(n.size(), lim)}")
-        else:
-            print(f"  {kind}: {show(n.path)} ({amount})")
-    for n in at_limit:
-        print(f"  at its allowance: {show(n.path)} holds {n.size()} nodes {n.height()} levels deep")
-    strays = store.strays()
-    for s in strays:
-        print(f"  stray: {s}")
-    dirty = store.dirty()
-    if dirty:
-        print("the store has uncommitted changes made outside bcontext:\n" + dirty)
-    return 1 if strays or dirty else 0
+    by_key = {n.key: n for n in tree.nodes()}
+    found = sorted(violations(tree, lim), key=lambda k: by_key[k[1]].path)
+    if found:
+        print(f"{len(found)} limit(s) broken; the server refuses any write that makes one worse:")
+        for kind, key in found:
+            said = describe(kind, by_key[key], lim)
+            for was, now in (("would be", "is"), ("would hold", "holds"), ("would have", "has")):
+                said = said.replace(was, now)
+            print("  " + said)
+
+
+def remote(target, url):
+    store = Store(target)
+    store.git("remote", "add", "origin", url)
+    store.git("push", "-q", "-u", "origin", "HEAD")
+    print(f"{store.dir} now pulls from and pushes to {url}")
+
+
+def clone(url, target):
+    target = os.path.abspath(os.path.expanduser(target))
+    if os.path.exists(target) and os.listdir(target):
+        raise SystemExit(f"{target} exists and is not empty; a clone never writes over a store")
+    subprocess.run(["git", "clone", "-q", url, target], check=True)
+    store = Store(target)
+    print(f"cloned {len(store.load().nodes())} nodes into {target}")
+    report(target)
 
 
 def main(argv=None):
@@ -102,8 +99,12 @@ def main(argv=None):
     imp.add_argument("store")
     imp.add_argument("--drop", help="a regular expression; the first matching line of each node is removed")
     imp.add_argument("--config", help="a bcontext.toml to use instead of the defaults")
-    chk = sub.add_parser("check", help="report a store's size, limits and every rule it breaks")
-    chk.add_argument("store")
+    rem = sub.add_parser("remote", help="give a store a remote, which the server then pulls from and pushes to")
+    rem.add_argument("store")
+    rem.add_argument("url")
+    cln = sub.add_parser("clone", help="make a store on this machine from a remote")
+    cln.add_argument("url")
+    cln.add_argument("store")
     args = parser.parse_args(argv)
     if args.command == "serve":
         if not args.store:
@@ -112,5 +113,7 @@ def main(argv=None):
         build(args.store).run("stdio")
     elif args.command == "import":
         import_tree(args.source, args.store, args.drop, args.config)
+    elif args.command == "remote":
+        remote(args.store, args.url)
     else:
-        sys.exit(check(args.store))
+        clone(args.url, args.store)

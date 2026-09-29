@@ -33,9 +33,11 @@ def _run(fn, *args, **kwargs):
 
 def render(result):
     children = ", ".join(result["children"]) if result["children"] else "none"
+    room = "".join(f"room: {note}\n" for note in result["room"])
     return (f"node: {show(result['path'])}\n"
             f"version: {result['version']}\n"
-            f"children: {children}\n\n"
+            f"children: {children}\n"
+            f"{room}\n"
             f"{result['text']}")
 
 
