@@ -71,10 +71,12 @@ def build(store_dir):
         return _run(svc.finish, previous_verdict, search)
 
     @app.tool(description=(
-        "Replace one passage of a node's text. version is what read returned for it. old must "
-        f"appear exactly once. The result may be at most {lim.max_chars} characters. why becomes "
+        "Replace one passage of a node's text, or all of it. version is what read returned for it. "
+        "old must appear exactly once, counting any run of spaces and line breaks as the same; leave "
+        "it empty and new replaces the whole text. "
+        f"The result may be at most {lim.max_chars} characters. why becomes "
         f"the commit message, one line of at most {lim.reason_chars} characters."))
-    def edit(path: str, version: str, old: str, new: str, why: str) -> str:
+    def edit(path: str, version: str, new: str, why: str, old: str = "") -> str:
         return _run(svc.edit, path, version, old, new, why)
 
     @app.tool(description=(
@@ -102,6 +104,13 @@ def build(store_dir):
     def move(old_path: str, new_path: str, why: str, text: str | None = None,
              version: str | None = None) -> str:
         return _run(svc.move, old_path, new_path, why, text, version)
+
+    @app.tool(description=(
+        "Return a node's recent edits, newest first: each one's why and the change it made to the "
+        "node's text. count is how many, 5 by default, at most 20. Refused until you have read the "
+        "node at its current version."))
+    def history(path: str, count: int = 5) -> str:
+        return _run(svc.history, path, count) or "(no edits)"
 
     @app.tool(description=(
         "Return one node's whole journal: every search that read it, what it was looking for, "

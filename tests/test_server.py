@@ -22,7 +22,7 @@ class OverMCP(unittest.TestCase):
             async with Client(build(d)) as client:
                 tools = sorted(t.name for t in (await client.list_tools()).tools)
                 self.assertEqual(tools, ["clear_journal", "create", "delete", "edit", "finish",
-                                         "move", "read", "read_journal"])
+                                         "history", "move", "read", "read_journal"])
                 refused = await client.call_tool("read", {"path": "a/x", "reason": "x?"})
                 self.assertTrue(refused.is_error)
                 self.assertIn("REFUSED: read the root first", text_of(refused))

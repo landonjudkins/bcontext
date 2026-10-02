@@ -90,10 +90,11 @@ since the server refuses every write that would make a broken limit worse.
 |---|---|
 | `read` | Reads one node whole, stating what you are looking for and what the last node gave you. A node opens once its parent has been read in the same search, or once everything above it is still at the version this session last read, so a new search re-reads only what changed. The reply says when the node is nearly full or would refuse a new child. |
 | `finish` | Ends a search with a verdict on the last node read. |
-| `edit` | Replaces one passage of a node's text. |
+| `edit` | Replaces one passage of a node's text, matched with any run of spaces and line breaks counting as the same; with no passage given, replaces the whole text. |
 | `create` | Makes a new node, optionally taking some of its new siblings as its children. |
 | `delete` | Removes a node; its children move up to its parent. |
 | `move` | Moves or renames a node with everything below it. |
+| `history` | A node's recent edits, newest first, each with its reason and the change it made; open once the node has been read at its current version. |
 | `read_journal`, `clear_journal` | Read or clear the record of searches that passed through a node. |
 
 Every write takes a one-line reason, which becomes its commit message.

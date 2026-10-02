@@ -148,6 +148,14 @@ class Store:
         rel = join(split(path) + [TEXT_FILE])
         return self.git("log", "-1", "--format=%H", "--", rel).stdout.strip()
 
+    def history(self, path, count):
+        rel = join(split(path) + [TEXT_FILE])
+        out = self.git("log", f"-{count}", "--follow", "--format=commit %h  %s", "-p", "--unified=1",
+                       "--no-color", "--", rel).stdout
+        noise = ("diff --git ", "index ", "--- ", "+++ ", "similarity index", "rename from", "rename to",
+                 "new file mode", "deleted file mode")
+        return "\n".join(line for line in out.split("\n") if not line.startswith(noise))
+
     def changed_below_since(self, path, commit):
         prefix = join(split(path))
         spec = (prefix + "/") if prefix else "."

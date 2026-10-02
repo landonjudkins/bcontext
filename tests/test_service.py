@@ -165,6 +165,64 @@ class Editing(unittest.TestCase):
         v = descend(self.svc, "b")["version"]
         self.svc.edit("b", v, "b text", "b 2026-09-28", "dated where allowed")
 
+    def test_an_empty_old_replaces_the_whole_text_at_the_version_read(self):
+        v = descend(self.svc, "a/x")["version"]
+        self.svc.edit("a/x", v, "", "all new", "rewrite x")
+        self.assertEqual(descend(self.svc, "a/x")["text"], "all new")
+        with self.assertRaisesRegex(Refused, "has changed since"):
+            self.svc.edit("a/x", v, "", "again", "from the old version")
+        v = descend(self.svc, "a/x")["version"]
+        with self.assertRaisesRegex(Refused, "no dates"):
+            self.svc.edit("a/x", v, "", "x 2026-09-28", "dated")
+        with self.assertRaisesRegex(Refused, "characters; the most is 50"):
+            self.svc.edit("a/x", v, "", "x" * 60, "too long")
+
+    def test_a_passage_matches_across_a_line_break(self):
+        svc = service(make_store(TREE | {"a/x": "one two\nthree four"}))
+        v = descend(svc, "a/x")["version"]
+        svc.edit("a/x", v, "two three", "2 3", "across the wrap")
+        self.assertEqual(descend(svc, "a/x")["text"], "one 2 3 four")
+
+    def test_a_loose_match_must_still_be_unique(self):
+        svc = service(make_store(TREE | {"a/x": "a b\nc a b\nc"}))
+        v = descend(svc, "a/x")["version"]
+        with self.assertRaisesRegex(Refused, "appears 2 times in a/x, counting any run of spaces"):
+            svc.edit("a/x", v, "b c", "z", "twice")
+
+    def test_history_shows_each_edit_with_its_why_once_the_node_is_read(self):
+        with self.assertRaisesRegex(Refused, "read a/x first"):
+            self.svc.history("a/x")
+        other = service(self.d)
+        v = descend(other, "a/x")["version"]
+        other.edit("a/x", v, "x text", "x words", "someone else rewords x")
+        descend(self.svc, "a/x")
+        said = self.svc.history("a/x")
+        self.assertIn("someone else rewords x", said)
+        self.assertIn("-x text", said)
+        self.assertIn("+x words", said)
+        self.assertIn("seed", said)
+        self.assertNotIn("diff --git", said)
+        self.assertEqual(said.count("commit "), 1 + 1)
+        self.assertEqual(self.svc.history("a/x", 1).count("commit "), 1)
+
+    def test_history_follows_a_node_that_moved(self):
+        v = descend(self.svc, "a/x")["version"]
+        self.svc.edit("a/x", v, "x text", "x words", "before the move")
+        descend(self.svc, "b")
+        self.svc.move("a/x", "b/x", "move x under b")
+        descend(self.svc, "b/x")
+        said = self.svc.history("b/x")
+        self.assertIn("move x under b", said)
+        self.assertIn("before the move", said)
+
+    def test_history_waits_for_a_reread_after_a_change(self):
+        descend(self.svc, "a/x")
+        other = service(self.d)
+        v = descend(other, "a/x")["version"]
+        other.edit("a/x", v, "x text", "x words", "changed")
+        with self.assertRaisesRegex(Refused, "read a/x first"):
+            self.svc.history("a/x")
+
     def test_the_store_must_hold_only_committed_changes(self):
         with open(os.path.join(self.d, "a", "x", "README.md"), "a") as f:
             f.write("hand edit")

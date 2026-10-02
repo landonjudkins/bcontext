@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 
 from .store import StoreError
@@ -260,13 +261,9 @@ class Service:
             tree = self.store.load()
             node = self._node(tree, path)
             self._version(node, version)
-            if not old:
-                raise Refused("old is required: the exact passage to replace")
-            count = node.text.count(old)
-            if count != 1:
-                raise Refused(f"the old passage appears {count} times in {show(path)}; it must appear once")
-            text = node.text.replace(old, new, 1)
-            self._patterns(path, old, new)
+            start, end = self._passage(node, old)
+            text = node.text[:start] + new + node.text[end:]
+            self._patterns(path, node.text[start:end], new)
             after = tree.copy()
             after.find(path).text = text
             self._judge(tree, after)
@@ -275,6 +272,32 @@ class Service:
             result = self._done(why, f"edited {show(path)}")
             self.ledger[path] = version_of(text)
             return result
+
+    def _passage(self, node, old):
+        if not old:
+            return 0, len(node.text)
+        count = node.text.count(old)
+        if count == 1:
+            start = node.text.index(old)
+            return start, start + len(old)
+        if count == 0 and old.strip():
+            loose = re.compile(r"\s+".join(re.escape(p) for p in re.split(r"\s+", old)))
+            found = list(loose.finditer(node.text))
+            if len(found) == 1:
+                return found[0].span()
+            count = len(found)
+        raise Refused(f"the old passage appears {count} times in {show(node.path)}, counting any run of "
+                      "spaces and line breaks as the same; it must appear once, or be left empty to "
+                      "replace the whole text")
+
+    def history(self, path, count=5):
+        path = join(split(path))
+        with self.store.locked():
+            node = self._node(self.store.load(), path)
+            if not self._current(node):
+                raise Refused(f"read {show(path)} first: its history opens once you have read it at "
+                              "its current version")
+            return self.store.history(path, max(1, min(int(count), 20)))
 
     def create(self, new_path, text, siblings_to_take, why):
         new_path = join(split(new_path))
