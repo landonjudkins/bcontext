@@ -35,7 +35,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.svc.read("", "where is x?")["children"], ["a", "b"])
 
     def test_a_child_before_its_parent_is_refused(self):
-        with self.assertRaisesRegex(Refused, "read a first"):
+        with self.assertRaisesRegex(Refused, "read the root first: you have not read it"):
             self.svc.read("a/x", "where is x?")
 
     def test_a_reason_is_required_and_short(self):
@@ -61,13 +61,42 @@ class Reading(unittest.TestCase):
             self.svc.finish("answered")
         descend(self.svc, "a")
         self.svc.finish("answered")
-        with self.assertRaisesRegex(Refused, "read the root first"):
-            self.svc.read("a", "again")
+        with self.assertRaisesRegex(Refused, "nothing has been read"):
+            self.svc.finish("answered")
+
+    def test_a_new_search_opens_below_what_is_still_current(self):
+        descend(self.svc, "a")
+        self.svc.finish("answered")
+        self.svc.read("a/y", "a sibling, without the root again")
+        self.svc.read("b", "and across", "missed")
+
+    def test_a_new_search_rereads_only_the_ancestor_that_changed(self):
+        descend(self.svc, "a/x")
+        self.svc.finish("answered")
+        other = service(self.d)
+        root = other.read("", "changing the a page")
+        v = other.read("a", "changing the a page", "routed")["version"]
+        other.read("a/x", "changing the a page", "routed")
+        other.read("a/y", "changing the a page", "routed")
+        other.edit("a", v, "a text", "a words", "reword a")
+        with self.assertRaisesRegex(Refused, "read a first: it has changed since you read it"):
+            self.svc.read("a/y", "a sibling")
+        self.svc.read("a", "a again", "")
+        self.svc.read("a/y", "a sibling", "routed")
+        self.assertEqual(root["version"], self.svc.read("", "the root", "routed")["version"])
+
+    def test_a_node_whose_ancestors_were_never_read_stays_shut(self):
+        svc = service(make_store(TREE | {"b/z": "z text"}))
+        descend(svc, "a")
+        svc.finish("answered")
+        with self.assertRaisesRegex(Refused, "read b first: you have not read it"):
+            svc.read("b/z", "under b")
 
     def test_named_searches_are_separate(self):
         descend(self.svc, "a", search="one")
-        with self.assertRaisesRegex(Refused, "read the root first"):
-            self.svc.read("a", "mine", search="two")
+        self.svc.read("b", "theirs, below a root already read", search="two")
+        with self.assertRaisesRegex(Refused, "previous_verdict"):
+            self.svc.read("a/x", "mine", search="one")
         self.svc.read("a/x", "still mine", "routed", search="one")
 
     def test_the_journal_records_visits_and_verdicts_and_is_never_committed(self):

@@ -88,7 +88,7 @@ since the server refuses every write that would make a broken limit worse.
 
 | Tool | What it does |
 |---|---|
-| `read` | Reads one node whole, stating what you are looking for and what the last node gave you. A node opens only once its parent has been read in the same search. The reply says when the node is nearly full or would refuse a new child. |
+| `read` | Reads one node whole, stating what you are looking for and what the last node gave you. A node opens once its parent has been read in the same search, or once everything above it is still at the version this session last read, so a new search re-reads only what changed. The reply says when the node is nearly full or would refuse a new child. |
 | `finish` | Ends a search with a verdict on the last node read. |
 | `edit` | Replaces one passage of a node's text. |
 | `create` | Makes a new node, optionally taking some of its new siblings as its children. |

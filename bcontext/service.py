@@ -72,8 +72,13 @@ class Service:
             tree = self.store.load()
             node = self._node(tree, path)
             if path and parent_of(path) not in s.read:
-                raise Refused(f"read {show(parent_of(path))} first: a search descends from the root, "
-                              "and a node opens only once its parent has been read since the last finish")
+                behind = [a for a in reversed(node.ancestors()) if not self._current(a)]
+                if behind:
+                    first = behind[0]
+                    said = ("it has changed since you read it" if first.path in self.ledger
+                            else "you have not read it")
+                    raise Refused(f"read {show(first.path)} first: {said}, and a node opens only "
+                                  "once everything above it has been read at its current version")
             reason = self._line(reason, "reason")
             verdict = self._verdict(s, previous_verdict)
             if verdict is not None:

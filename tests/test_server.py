@@ -25,7 +25,7 @@ class OverMCP(unittest.TestCase):
                                          "move", "read", "read_journal"])
                 refused = await client.call_tool("read", {"path": "a/x", "reason": "x?"})
                 self.assertTrue(refused.is_error)
-                self.assertIn("REFUSED: read a first", text_of(refused))
+                self.assertIn("REFUSED: read the root first", text_of(refused))
                 root = await client.call_tool("read", {"path": "", "reason": "where is x?"})
                 self.assertIn("children: a, b", text_of(root))
                 a = await client.call_tool("read", {"path": "a", "reason": "where is x?",
