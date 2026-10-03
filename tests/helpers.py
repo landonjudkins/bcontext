@@ -19,16 +19,17 @@ def make_store(spec, limits=None, qualify=None, refuse=None):
     for path, text in spec.items():
         folder = os.path.join(d, *[p for p in path.split("/") if p])
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "README.md"), "w") as f:
+        with open(os.path.join(folder, "README.md"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-    with open(os.path.join(d, ".gitignore"), "w") as f:
+    with open(os.path.join(d, ".gitignore"), "w", newline="\n") as f:
         f.write(".journal\n")
     config = Config(Limits(**(limits or {})),
                     Qualify(**({"window": 0, "catch_up": 0, "stale": False} | (qualify or {}))),
                     [Refusal(**r) for r in (refuse or [])])
-    with open(os.path.join(d, "bcontext.toml"), "w") as f:
+    with open(os.path.join(d, "bcontext.toml"), "w", newline="\n") as f:
         f.write(render(config))
-    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."], ["commit", "-q", "-m", "seed"]):
+    for args in (["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["add", "-A", "."],
+                 ["commit", "-q", "-m", "seed"]):
         subprocess.run(["git", "-C", d, *args], check=True)
     return d
 
