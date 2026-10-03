@@ -33,7 +33,7 @@ breaks no limit and leaves no stray folder. Otherwise it puts the store back as 
 write until a person reconciles the two. A remote that cannot be reached leaves the commit local,
 to go out with the next search or write.
 
-Requires Python 3.11 or later and git, on macOS or Linux.
+Requires Python 3.11 or later and git, on macOS, Linux or Windows.
 
 ## Starting a tree
 
