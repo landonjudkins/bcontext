@@ -2,7 +2,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .service import VERDICTS, Refused, Service
-from .store import Store
+from .store import Store, StoreError
 from .tree import show
 
 INSTRUCTIONS_TEMPLATE = """\
@@ -36,6 +36,8 @@ def _run(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except Refused as e:
         raise ToolError("REFUSED: " + str(e)) from None
+    except StoreError as e:
+        raise ToolError("FAILED: " + str(e)) from None
 
 
 def render(result):

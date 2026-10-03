@@ -56,8 +56,10 @@ def seal(target, message, config_file=None):
     else:
         with open(os.path.join(target, CONFIG_FILE), "w") as fh:
             fh.write(render(Config()))
-    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."], ["commit", "-q", "-m", message]):
+    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."]):
         subprocess.run(["git", "-C", target, *args], check=True)
+    store = Store(target)
+    store.git(*store._identity(), "commit", "-q", "-m", message)
 
 
 def init(target, text, config_file=None):

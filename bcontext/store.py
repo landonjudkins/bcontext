@@ -141,8 +141,19 @@ class Store:
 
     def commit(self, why):
         self.git("add", "-A", ".")
-        self.git("commit", "-q", "-m", why)
+        self.git(*self._identity(), "commit", "-q", "-m", why)
         return self.git("rev-parse", "--short", "HEAD").stdout.strip()
+
+    def _identity(self):
+        fallback = []
+        for key, value in (("user.name", "bcontext"), ("user.email", "bcontext@localhost")):
+            if self.git("config", key, check=False).returncode != 0:
+                fallback += ["-c", f"{key}={value}"]
+        return fallback
+
+    def discard(self):
+        self.git("reset", "-q", "--hard", "HEAD", check=False)
+        self.git("clean", "-fdq", check=False)
 
     def last_written(self, path):
         rel = join(split(path) + [TEXT_FILE])

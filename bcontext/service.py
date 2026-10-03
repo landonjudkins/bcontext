@@ -1,9 +1,10 @@
+import contextlib
 import os
 import re
 import secrets
 
 from .store import StoreError
-from .tree import (NAME, Node, join, name_of, parent_of, show, split, unhealthy_keys,
+from .tree import (NAME, TEXT_FILE, Node, join, name_of, parent_of, show, split, unhealthy_keys,
                    version_of, worsened)
 
 VERDICTS = ("answered", "routed", "partly", "missed")
@@ -246,8 +247,25 @@ class Service:
         except StoreError as e:
             raise Refused(str(e)) from None
 
-    def _done(self, why, what):
-        commit = self.store.commit(why)
+    @contextlib.contextmanager
+    def _changing(self):
+        self._renamed = []
+        try:
+            yield
+        except BaseException as e:
+            for src, dst in reversed(self._renamed):
+                if os.path.exists(dst) and not os.path.exists(src):
+                    os.rename(dst, src)
+            self.store.discard()
+            if isinstance(e, (StoreError, OSError)):
+                raise Refused(f"nothing was written, and the store is as it was: {e}") from None
+            raise
+
+    def _rename(self, src, dst):
+        os.rename(src, dst)
+        self._renamed.append((src, dst))
+
+    def _done(self, commit, what):
         failed = self.store.push()
         if failed:
             return f"{what} (commit {commit}, not pushed: {failed})"
@@ -268,8 +286,10 @@ class Service:
             after.find(path).text = text
             self._judge(tree, after)
             self._require([node])
-            self.store.write_text(path, text)
-            result = self._done(why, f"edited {show(path)}")
+            with self._changing():
+                self.store.write_text(path, text)
+                commit = self.store.commit(why)
+            result = self._done(commit, f"edited {show(path)}")
             self.ledger[path] = version_of(text)
             return result
 
@@ -326,12 +346,14 @@ class Service:
                 made.add(ap.remove(t))
             self._judge(tree, after, created=made)
             self._require([parent] + [parent.children[t] for t in take])
-            os.mkdir(self.store.folder(new_path))
-            self.store.write_text(new_path, text or "")
-            for t in take:
-                os.rename(self.store.folder(join(split(parent.path) + [t])),
-                          self.store.folder(join(split(new_path) + [t])))
-            result = self._done(why, f"created {new_path}")
+            with self._changing():
+                os.mkdir(self.store.folder(new_path))
+                self.store.write_text(new_path, text or "")
+                for t in take:
+                    self._rename(self.store.folder(join(split(parent.path) + [t])),
+                                 self.store.folder(join(split(new_path) + [t])))
+                commit = self.store.commit(why)
+            result = self._done(commit, f"created {new_path}")
             for t in take:
                 self._rekey(join(split(parent.path) + [t]), join(split(new_path) + [t]))
             self.ledger[new_path] = version_of(text or "")
@@ -365,17 +387,20 @@ class Service:
             self._judge(tree, after)
             self._require([node, parent])
             folder = self.store.folder(path)
-            for c in list(node.children):
-                os.rename(os.path.join(folder, c), self.store.folder(join(split(parent.path) + [c])))
             journal = self.store.journal_read(path)
+            with self._changing():
+                for c in list(node.children):
+                    self._rename(os.path.join(folder, c), self.store.folder(join(split(parent.path) + [c])))
+                os.remove(os.path.join(folder, TEXT_FILE))
+                if parent_text is not None:
+                    self.store.write_text(parent.path, parent_text)
+                commit = self.store.commit(why)
             if journal:
                 self.store.journal_append(parent.path, journal)
             self.store.journal_clear(path)
-            os.remove(os.path.join(folder, "README.md"))
-            os.rmdir(folder)
-            if parent_text is not None:
-                self.store.write_text(parent.path, parent_text)
-            result = self._done(why, f"deleted {path}; its children moved up to {show(parent.path)}")
+            if os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
+            result = self._done(commit, f"deleted {path}; its children moved up to {show(parent.path)}")
             self.ledger.pop(path, None)
             for c in node.children:
                 self._rekey(join(split(path) + [c]), join(split(parent.path) + [c]))
@@ -414,10 +439,12 @@ class Service:
                 moving.text = text
             self._judge(tree, after)
             self._require([node.parent, dest] + ([node] if text is not None else []), also=[node])
-            os.rename(self.store.folder(old_path), self.store.folder(new_path))
-            if text is not None:
-                self.store.write_text(new_path, text)
-            result = self._done(why, f"moved {old_path} to {new_path}")
+            with self._changing():
+                self._rename(self.store.folder(old_path), self.store.folder(new_path))
+                if text is not None:
+                    self.store.write_text(new_path, text)
+                commit = self.store.commit(why)
+            result = self._done(commit, f"moved {old_path} to {new_path}")
             self._rekey(old_path, new_path)
             if text is not None:
                 self.ledger[new_path] = version_of(text)

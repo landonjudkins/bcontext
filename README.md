@@ -15,7 +15,8 @@ into a heap.
 
 The tree lives in a **store**: a git repository outside any project, holding one folder per node
 with its text in `README.md`. Every write is one commit, and its message is the writer's one-line
-reason. Each node also keeps a journal of the searches that passed through it, in a gitignored
+reason. A write whose commit fails leaves the store exactly as it was; where git
+has no name and email set, the server commits as `bcontext`. Each node also keeps a journal of the searches that passed through it, in a gitignored
 `.journal` file beside its text, for whoever maintains the tree.
 
 Each agent session starts its own server process over standard input and output, as MCP clients do
