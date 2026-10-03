@@ -65,10 +65,14 @@ class Service:
     def read(self, path, reason, previous_verdict=None, search=None):
         path = join(split(path))
         s = self._search(search)
+        starting = not s.read
+        ahead = False
+        if starting:
+            self.store.fetch()
         with self.store.locked():
-            if not path and not s.read:
+            if starting:
                 try:
-                    self.store.pull()
+                    ahead = self.store.sync()
                 except StoreError:
                     pass
             tree = self.store.load()
@@ -92,6 +96,8 @@ class Service:
             s.read.add(path)
             s.last = path
             self.ledger[path] = node.version
+        if ahead:
+            self.store.push()
         return {
             "path": path,
             "version": node.version,
@@ -243,9 +249,13 @@ class Service:
             raise Refused("the store has changes made outside bcontext; nothing can be written "
                           "until they are committed or undone by hand")
         try:
-            self.store.pull()
+            self.store.sync()
         except StoreError as e:
             raise Refused(str(e)) from None
+
+    def _write(self):
+        self.store.fetch()
+        return self.store.locked()
 
     @contextlib.contextmanager
     def _changing(self):
@@ -274,7 +284,7 @@ class Service:
     def edit(self, path, version, old, new, why):
         path = join(split(path))
         why = self._line(why, "why")
-        with self.store.locked():
+        with self._write():
             self._clean()
             tree = self.store.load()
             node = self._node(tree, path)
@@ -289,9 +299,9 @@ class Service:
             with self._changing():
                 self.store.write_text(path, text)
                 commit = self.store.commit(why)
-            result = self._done(commit, f"edited {show(path)}")
+            what = f"edited {show(path)}"
             self.ledger[path] = version_of(text)
-            return result
+        return self._done(commit, what)
 
     def _passage(self, node, old):
         if not old:
@@ -323,7 +333,7 @@ class Service:
         new_path = join(split(new_path))
         why = self._line(why, "why")
         take = [name_of(join(split(s))) or s for s in (siblings_to_take or [])]
-        with self.store.locked():
+        with self._write():
             self._clean()
             tree = self.store.load()
             if not new_path:
@@ -353,16 +363,16 @@ class Service:
                     self._rename(self.store.folder(join(split(parent.path) + [t])),
                                  self.store.folder(join(split(new_path) + [t])))
                 commit = self.store.commit(why)
-            result = self._done(commit, f"created {new_path}")
+            what = f"created {new_path}"
             for t in take:
                 self._rekey(join(split(parent.path) + [t]), join(split(new_path) + [t]))
             self.ledger[new_path] = version_of(text or "")
-            return result
+        return self._done(commit, what)
 
     def delete(self, path, version, why, parent_text=None, parent_version=None):
         path = join(split(path))
         why = self._line(why, "why")
-        with self.store.locked():
+        with self._write():
             self._clean()
             tree = self.store.load()
             node = self._node(tree, path)
@@ -400,19 +410,19 @@ class Service:
             self.store.journal_clear(path)
             if os.path.isdir(folder) and not os.listdir(folder):
                 os.rmdir(folder)
-            result = self._done(commit, f"deleted {path}; its children moved up to {show(parent.path)}")
+            what = f"deleted {path}; its children moved up to {show(parent.path)}"
             self.ledger.pop(path, None)
             for c in node.children:
                 self._rekey(join(split(path) + [c]), join(split(parent.path) + [c]))
             if parent_text is not None:
                 self.ledger[parent.path] = version_of(parent_text)
-            return result
+        return self._done(commit, what)
 
     def move(self, old_path, new_path, why, text=None, version=None):
         old_path = join(split(old_path))
         new_path = join(split(new_path))
         why = self._line(why, "why")
-        with self.store.locked():
+        with self._write():
             self._clean()
             tree = self.store.load()
             node = self._node(tree, old_path)
@@ -444,8 +454,8 @@ class Service:
                 if text is not None:
                     self.store.write_text(new_path, text)
                 commit = self.store.commit(why)
-            result = self._done(commit, f"moved {old_path} to {new_path}")
+            what = f"moved {old_path} to {new_path}"
             self._rekey(old_path, new_path)
             if text is not None:
                 self.ledger[new_path] = version_of(text)
-            return result
+        return self._done(commit, what)

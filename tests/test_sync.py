@@ -7,6 +7,7 @@ import unittest
 
 from bcontext.cli import clone, init, remote
 from bcontext.service import Refused
+from bcontext.store import StoreError
 
 from helpers import TREE_SPEC, descend, log, make_store, service
 
@@ -144,6 +145,68 @@ class Syncing(unittest.TestCase):
         self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "seed")
         service(self.b).read("", "looking")
         self.assertEqual(git(self.bare, "log", "-1", "--format=%s").strip(), "mine")
+
+
+class NetworkOutsideTheLock(unittest.TestCase):
+    def setUp(self):
+        self.bare = tempfile.mkdtemp(prefix="bcontext-remote-")
+        git(self.bare, "init", "-q", "--bare", "-b", "main")
+        self.a = make_store(TREE_SPEC)
+        quietly(remote, self.a, self.bare)
+        self.b = os.path.join(tempfile.mkdtemp(prefix="bcontext-clone-"), "store")
+        quietly(clone, self.bare, self.b)
+
+    def test_a_search_that_starts_below_the_root_sees_the_other_machine(self):
+        mine = service(self.b)
+        descend(mine, "a/x")
+        mine.finish("answered")
+        theirs = service(self.a)
+        v = descend(theirs, "a/y")["version"]
+        theirs.edit("a/y", v, "y text", "y theirs", "theirs")
+        self.assertEqual(mine.read("a/y", "a sibling, in a new search")["text"], "y theirs")
+
+    def test_fetch_and_push_happen_without_the_lock(self):
+        svc = service(self.a)
+        store = svc.store
+        held = []
+        locked, fetch, push = store.locked, store.fetch, store.push
+
+        @contextlib.contextmanager
+        def watching():
+            with locked():
+                held.append(True)
+                try:
+                    yield
+                finally:
+                    held.pop()
+
+        calls = []
+        store.locked = watching
+        store.fetch = lambda: (calls.append(("fetch", bool(held))), fetch())[1]
+        store.push = lambda: (calls.append(("push", bool(held))), push())[1]
+        v = descend(svc, "a/x")["version"]
+        svc.edit("a/x", v, "x text", "x words", "reword")
+        self.assertIn(("fetch", False), calls)
+        self.assertIn(("push", False), calls)
+        self.assertNotIn(("fetch", True), calls)
+        self.assertNotIn(("push", True), calls)
+
+    def test_a_git_command_that_times_out_is_a_failure_not_a_crash(self):
+        from bcontext import store as store_module
+        real = store_module.subprocess.run
+
+        def slow(cmd, *args, **kwargs):
+            if "fetch" in cmd or "status" in cmd:
+                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+            return real(cmd, *args, **kwargs)
+        s = service(self.a).store
+        store_module.subprocess.run = slow
+        try:
+            self.assertIn("took longer than 30 s", s.fetch())
+            with self.assertRaisesRegex(StoreError, "took longer than 60 s"):
+                s.git("status")
+        finally:
+            store_module.subprocess.run = real
 
 
 class Starting(unittest.TestCase):

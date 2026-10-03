@@ -27,10 +27,13 @@ class Store:
             raise StoreError(f"{self.dir} is not a bcontext store: it has no root text")
         self.config = load(self.dir)
 
-    def git(self, *args, check=True):
-        out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace",
-                             env=os.environ | {"GIT_TERMINAL_PROMPT": "0"}, timeout=60)
+    def git(self, *args, check=True, timeout=60):
+        try:
+            out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace",
+                                 env=os.environ | {"GIT_TERMINAL_PROMPT": "0"}, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            out = subprocess.CompletedProcess(args, 124, "", f"it took longer than {timeout} s")
         if check and out.returncode != 0:
             raise StoreError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
         return out
@@ -39,18 +42,26 @@ class Store:
         out = self.git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False)
         return out.stdout.strip() if out.returncode == 0 else ""
 
-    def pull(self):
+    def fetch(self):
         if not self.upstream():
             return None
-        fetched = self.git("fetch", "-q", check=False)
+        fetched = self.git("fetch", "-q", check=False, timeout=30)
         if fetched.returncode != 0:
             return "the remote could not be reached: " + fetched.stderr.strip()
-        merged = self.git("merge", "--ff-only", "-q", "@{u}", check=False)
-        if merged.returncode != 0:
-            self.rebase()
-        elif self.git("rev-list", "--count", "@{u}..HEAD").stdout.strip() != "0":
-            return self.push()
         return None
+
+    def sync(self):
+        if not self.upstream():
+            return False
+        if self.git("merge", "--ff-only", "-q", "@{u}", check=False).returncode != 0:
+            self.rebase()
+        return self.git("rev-list", "--count", "@{u}..HEAD").stdout.strip() != "0"
+
+    def pull(self):
+        failed = self.fetch()
+        if failed:
+            return failed
+        return self.push() if self.sync() else None
 
     def rebase(self):
         by_hand = "nothing can be written until the store and its remote are reconciled by hand"
@@ -70,7 +81,6 @@ class Store:
             self.git("reset", "-q", "--hard", mine)
             raise StoreError("this machine's writes and the remote's cannot both stand: together "
                              + "; ".join(broken) + f"; {by_hand}")
-        self.push()
 
     def load_at(self, commit):
         names = self.git("ls-tree", "-r", "--name-only", commit).stdout.split("\n")
@@ -88,7 +98,7 @@ class Store:
     def push(self):
         if not self.upstream():
             return None
-        pushed = self.git("push", "-q", check=False)
+        pushed = self.git("push", "-q", check=False, timeout=30)
         return None if pushed.returncode == 0 else pushed.stderr.strip()
 
     @contextlib.contextmanager
