@@ -39,7 +39,7 @@ class Reading(unittest.TestCase):
             self.svc.read("a/x", "where is x?")
 
     def test_a_reason_is_required_and_short(self):
-        for bad in ("", "   ", "two\nlines", "w" * 101):
+        for bad in ("", "   ", "two\nlines", "w" * 101, "a\ttab", "a\rreturn", "bell\a"):
             with self.assertRaises(Refused):
                 self.svc.read("", bad)
 

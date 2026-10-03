@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 
+from . import __version__
 from .config import CONFIG_FILE, Config, ConfigError, render
 from .store import Store, StoreError
 from .tree import NAME, TEXT_FILE, describe, violations
@@ -119,6 +120,7 @@ def main(argv=None):
 
 def run(argv):
     parser = argparse.ArgumentParser(prog="bcontext")
+    parser.add_argument("--version", action="version", version=f"bcontext {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="run the MCP server over standard input and output")
     serve.add_argument("--store", default=os.environ.get("BCONTEXT_STORE"))

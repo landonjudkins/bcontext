@@ -43,6 +43,8 @@ class Service:
             raise Refused(f"{what} is required: one line, at most {self.limits.reason_chars} characters")
         if "\n" in text:
             raise Refused(f"{what} must be one line")
+        if any(ord(c) < 32 or ord(c) == 127 for c in text):
+            raise Refused(f"{what} may not hold tabs or other control characters")
         if len(text) > self.limits.reason_chars:
             raise Refused(f"{what} is {len(text)} characters; the most is {self.limits.reason_chars}")
         return text

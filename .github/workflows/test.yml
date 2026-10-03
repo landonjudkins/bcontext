@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -20,3 +20,31 @@ jobs:
       - run: python -m pip install -e .
       - run: python -m unittest discover -s .
         working-directory: tests
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: the source archive carries the whole suite
+        run: |
+          mkdir sdist && tar -xzf dist/*.tar.gz -C sdist --strip-components=1
+          test -f sdist/tests/helpers.py && test -f sdist/CHANGELOG.md
+      - name: the built wheel installs as a tool and runs
+        run: |
+          uv tool install dist/*.whl
+          bcontext --version
+          bcontext init "$RUNNER_TEMP/store" --text "a root"
+          git -C "$RUNNER_TEMP/store" log --oneline
+      - name: the suite passes against the installed wheel, not the source
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel/bin/pip" install dist/*.whl
+          rm -rf bcontext
+          cd tests && "$RUNNER_TEMP/wheel/bin/python" -m unittest discover -s .

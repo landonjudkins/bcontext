@@ -56,7 +56,7 @@ def build(store_dir):
     app = MCPServer("bcontext", instructions=INSTRUCTIONS_TEMPLATE.format(why=lim.reason_chars))
 
     @app.tool(description=(
-        "Read one node whole. path is '' for the root, else like 'architecture/the-animals'. "
+        "Read one node whole. path is '' for the root, else like 'guides/getting-started'. "
         f"reason: what you are looking for, one line, at most {lim.reason_chars} characters. "
         "previous_verdict: required after the first read of a search; what the last node you read "
         f"gave you, one of {', '.join(VERDICTS)}. search: optional name, so parallel helpers each "

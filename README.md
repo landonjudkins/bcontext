@@ -15,17 +15,18 @@ into a heap.
 
 The tree lives in a **store**: a git repository outside any project, holding one folder per node
 with its text in `README.md`. Every write is one commit, and its message is the writer's one-line
-reason. A write whose commit fails leaves the store exactly as it was; where git
-has no name and email set, the server commits as `bcontext`. Each node also keeps a journal of the searches that passed through it, in a gitignored
-`.journal` file beside its text, for whoever maintains the tree.
+reason. A write whose commit fails leaves the store exactly as it was; where git has no name and
+email set, the server commits as `bcontext`. Each node also keeps a journal of the searches that
+passed through it, in a gitignored `.journal` file beside its text, for whoever maintains the tree.
 
 Each agent session starts its own server process over standard input and output, as MCP clients do
 for local servers. The processes share nothing in memory: all shared state is in the store, and a
 file lock orders their writes. What a session has read, and at which versions, is held by its own
 process, because that is what entitles that session, and no other, to write.
 
-A store may have a git remote, and then several machines share one tree. The server pulls before
-every write and at the start of every search, and pushes after every commit. A write whose reads
+A store may have a git remote, and then several machines share one tree. The server fetches before
+every write and at the start of every search, and pushes after every commit, never while holding
+the store's lock, so a slow remote delays only the call that is waiting on it. A write whose reads
 were overtaken by another machine is refused on its stale version, and the writer reads again. When
 two machines have written while apart, the server replays this machine's writes on top of the
 remote's; it keeps the result only if git finds no node changed on both sides and the combined tree
@@ -37,36 +38,42 @@ Requires Python 3.11 or later and git, on macOS, Linux or Windows.
 
 ## Starting a tree
 
-Install the server:
+Install the command, with [uv](https://docs.astral.sh/uv/) or pipx:
 
 ```bash
-git clone https://github.com/landonjudkins/bcontext.git
-python3 -m venv bcontext/.venv
-bcontext/.venv/bin/pip install -e bcontext
+uv tool install bcontext
+pipx install bcontext
+```
+
+Until the first release is on PyPI, install it from the repository instead:
+
+```bash
+uv tool install git+https://github.com/landonjudkins/bcontext
 ```
 
 Make a store holding only a root, and, if the tree should follow you across machines, give it an
 empty git repository as its remote:
 
 ```bash
-bcontext/.venv/bin/bcontext init ~/.bcontext/myproject --text "What this project is, and where to look first."
-bcontext/.venv/bin/bcontext remote ~/.bcontext/myproject git@github.com:you/myproject-docs.git
+bcontext init ~/.bcontext/myproject --text "What this project is, and where to look first."
+bcontext remote ~/.bcontext/myproject git@github.com:you/myproject-docs.git
 ```
 
 On another machine, take a copy of it instead:
 
 ```bash
-bcontext/.venv/bin/bcontext clone git@github.com:you/myproject-docs.git ~/.bcontext/myproject
+bcontext clone git@github.com:you/myproject-docs.git ~/.bcontext/myproject
 ```
 
-Register the server in the project's `.mcp.json`:
+Register the server in the project's `.mcp.json`. A desktop client may not see your shell's `PATH`,
+so give the command's full path, which `which bcontext` prints:
 
 ```json
 {
   "mcpServers": {
     "bcontext": {
-      "command": "${HOME}/bcontext/.venv/bin/bcontext",
-      "args": ["serve", "--store", "${HOME}/.bcontext/myproject"]
+      "command": "/Users/you/.local/bin/bcontext",
+      "args": ["serve", "--store", "/Users/you/.bcontext/myproject"]
     }
   }
 }
@@ -79,7 +86,7 @@ An existing folder-per-node tree, each folder holding a `README.md`, can be brou
 of starting from a root:
 
 ```bash
-bcontext/.venv/bin/bcontext import docs/ ~/.bcontext/myproject [--drop REGEX] [--config FILE]
+bcontext import docs/ ~/.bcontext/myproject [--drop REGEX] [--config FILE]
 ```
 
 Import and clone print any limit the store already breaks. Those are the only ways one can enter,
@@ -102,7 +109,8 @@ Every write takes a one-line reason, which becomes its commit message.
 
 ## Settings
 
-A store's `bcontext.toml` holds its rules. These are the defaults:
+A store's `bcontext.toml` holds its rules, and the server refuses to start on one it cannot read,
+naming the setting. These are the defaults:
 
 ```toml
 [limits]
@@ -127,14 +135,20 @@ It can also refuse text patterns anywhere but in named branches:
 [[refuse]]
 pattern = '(^|[^0-9])20[0-9]{2}-[01][0-9]-[0-3][0-9]([^0-9]|$)'
 message = "a date belongs in the plan, not in the documentation"
-except_under = ["process/the-plan"]
+except_under = ["plan"]
 ```
 
-## Tests
+## Working on bcontext
 
 ```bash
+git clone https://github.com/landonjudkins/bcontext.git
+cd bcontext
+python3 -m venv .venv
+.venv/bin/pip install -e .
 cd tests && ../.venv/bin/python -m unittest discover -s .
 ```
+
+[RELEASING.md](RELEASING.md) says how a version reaches PyPI.
 
 ## License
 
