@@ -1,7 +1,13 @@
 import contextlib
-import fcntl
 import os
 import subprocess
+import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
 
 from .config import CONFIG_FILE, load
 from .tree import (JOURNAL_FILE, NAME, TEXT_FILE, Node, Tree, join, name_of, parent_of, show, split,
@@ -23,6 +29,7 @@ class Store:
 
     def git(self, *args, check=True):
         out = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace",
                              env=os.environ | {"GIT_TERMINAL_PROMPT": "0"}, timeout=60)
         if check and out.returncode != 0:
             raise StoreError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
@@ -86,12 +93,25 @@ class Store:
 
     @contextlib.contextmanager
     def locked(self):
-        with open(os.path.join(self.dir, ".git", "bcontext.lock"), "w") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+        with open(os.path.join(self.dir, ".git", "bcontext.lock"), "a+") as f:
+            if fcntl is not None:
+                fcntl.flock(f, fcntl.LOCK_EX)
+            else:
+                while True:
+                    try:
+                        f.seek(0)
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        time.sleep(0.05)
             try:
                 yield
             finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                if fcntl is not None:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+                else:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
     def folder(self, path):
         return os.path.join(self.dir, *split(path))
@@ -136,7 +156,7 @@ class Store:
         return self.git("status", "--porcelain", "--untracked-files=all").stdout.strip()
 
     def write_text(self, path, text):
-        with open(os.path.join(self.folder(path), TEXT_FILE), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.folder(path), TEXT_FILE), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def commit(self, why):
@@ -182,7 +202,7 @@ class Store:
         return os.path.join(self.folder(path), JOURNAL_FILE)
 
     def journal_append(self, path, line):
-        with open(self.journal_path(path), "a", encoding="utf-8") as f:
+        with open(self.journal_path(path), "a", encoding="utf-8", newline="\n") as f:
             f.write(line.rstrip("\n") + "\n")
 
     def journal_read(self, path):

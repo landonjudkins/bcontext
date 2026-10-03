@@ -4,8 +4,8 @@ import re
 import shutil
 import subprocess
 
-from .config import CONFIG_FILE, Config, render
-from .store import Store
+from .config import CONFIG_FILE, Config, ConfigError, render
+from .store import Store, StoreError
 from .tree import NAME, TEXT_FILE, describe, violations
 
 
@@ -36,7 +36,7 @@ def import_tree(source, target, drop=None, config_file=None):
             dropped += n
         out = os.path.join(target, rel)
         os.makedirs(out, exist_ok=True)
-        with open(os.path.join(out, TEXT_FILE), "w", encoding="utf-8") as fh:
+        with open(os.path.join(out, TEXT_FILE), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
         copied += 1
     seal(target, f"import {copied} nodes from {source}", config_file)
@@ -49,15 +49,17 @@ def import_tree(source, target, drop=None, config_file=None):
 
 
 def seal(target, message, config_file=None):
-    with open(os.path.join(target, ".gitignore"), "w") as fh:
+    with open(os.path.join(target, ".gitignore"), "w", newline="\n") as fh:
         fh.write(".journal\n")
     if config_file:
         shutil.copyfile(config_file, os.path.join(target, CONFIG_FILE))
     else:
-        with open(os.path.join(target, CONFIG_FILE), "w") as fh:
+        with open(os.path.join(target, CONFIG_FILE), "w", newline="\n") as fh:
             fh.write(render(Config()))
-    for args in (["init", "-q", "-b", "main"], ["add", "-A", "."]):
-        subprocess.run(["git", "-C", target, *args], check=True)
+    for args in (["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["add", "-A", "."]):
+        done = subprocess.run(["git", "-C", target, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if done.returncode != 0:
+            raise StoreError(f"git {args[0]} failed in {target}: {done.stderr.strip()}")
     store = Store(target)
     store.git(*store._identity(), "commit", "-q", "-m", message)
 
@@ -67,7 +69,7 @@ def init(target, text, config_file=None):
     if os.path.exists(target) and os.listdir(target):
         raise SystemExit(f"{target} exists and is not empty; init never writes over a store")
     os.makedirs(target, exist_ok=True)
-    with open(os.path.join(target, TEXT_FILE), "w", encoding="utf-8") as fh:
+    with open(os.path.join(target, TEXT_FILE), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text.rstrip("\n") + "\n")
     seal(target, "a new tree", config_file)
     print(f"a new store at {target}, holding only its root")
@@ -99,13 +101,23 @@ def clone(url, target):
     target = os.path.abspath(os.path.expanduser(target))
     if os.path.exists(target) and os.listdir(target):
         raise SystemExit(f"{target} exists and is not empty; a clone never writes over a store")
-    subprocess.run(["git", "clone", "-q", url, target], check=True)
+    cloned = subprocess.run(["git", "clone", "-q", "-c", "core.autocrlf=false", url, target],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if cloned.returncode != 0:
+        raise StoreError(f"could not clone {url}: {cloned.stderr.strip()}")
     store = Store(target)
     print(f"cloned {len(store.load().nodes())} nodes into {target}")
     report(target)
 
 
 def main(argv=None):
+    try:
+        run(argv)
+    except (StoreError, ConfigError) as e:
+        raise SystemExit(f"bcontext: {e}") from None
+
+
+def run(argv):
     parser = argparse.ArgumentParser(prog="bcontext")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="run the MCP server over standard input and output")
