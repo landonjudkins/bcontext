@@ -1,3 +1,5 @@
+"""The MCP server: the tree's tools over standard input and output."""
+
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -25,11 +27,12 @@ it had nothing and nowhere to send you.
 Writing happens where you have read. A write is refused unless you have read, at their current
 versions, the node, its ancestors and enough of what lies below it; the refusal names what to read.
 What you have read counts for the whole session, across searches, until it changes. Every write is
-one commit whose message is your why, one line of at most {why} characters. Limits on size, children, depth and balance
-are enforced on every write, and a refusal says which one and where.
+one commit whose message is your why, one line of at most {why} characters. Limits on size,
+children, depth and balance are enforced on every write, and a refusal says which one and where.
 
 Each node keeps a journal of the searches that passed through it. It is for maintaining the tree:
 read_journal returns one node's whole journal, and nothing on the read path shows it."""
+
 
 def _run(fn, *args, **kwargs):
     try:
@@ -41,6 +44,7 @@ def _run(fn, *args, **kwargs):
 
 
 def render(result):
+    """Format a read for the agent: path, version, children, room left, then the text."""
     children = ", ".join(result["children"]) if result["children"] else "none"
     room = "".join(f"room: {note}\n" for note in result["room"])
     return (f"node: {show(result['path'])}\n"
@@ -51,6 +55,7 @@ def render(result):
 
 
 def build(store_dir):
+    """Make the MCP server for one store."""
     svc = Service(Store(store_dir))
     lim = svc.limits
     app = MCPServer("bcontext", instructions=INSTRUCTIONS_TEMPLATE.format(why=lim.reason_chars))

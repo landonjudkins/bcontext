@@ -9,7 +9,7 @@ from bcontext.cli import clone, init, remote
 from bcontext.service import Refused
 from bcontext.store import StoreError
 
-from helpers import TREE_SPEC, descend, log, make_store, service
+from helpers import TREE, descend, log, make_store, service
 
 
 def git(d, *args):
@@ -26,13 +26,13 @@ class Syncing(unittest.TestCase):
     def setUp(self):
         self.bare = tempfile.mkdtemp(prefix="bcontext-remote-")
         git(self.bare, "init", "-q", "--bare", "-b", "main")
-        self.a = make_store(TREE_SPEC)
+        self.a = make_store(TREE)
         quietly(remote, self.a, self.bare)
         self.b = os.path.join(tempfile.mkdtemp(prefix="bcontext-clone-"), "store")
         self.clone_said = quietly(clone, self.bare, self.b)
 
     def test_a_clone_is_a_store(self):
-        self.assertIn(f"cloned {len(TREE_SPEC)} nodes", self.clone_said)
+        self.assertIn(f"cloned {len(TREE)} nodes", self.clone_said)
         self.assertEqual(descend(service(self.b), "a/x")["text"], "x text")
 
     def test_a_write_is_pushed(self):
@@ -151,7 +151,7 @@ class NetworkOutsideTheLock(unittest.TestCase):
     def setUp(self):
         self.bare = tempfile.mkdtemp(prefix="bcontext-remote-")
         git(self.bare, "init", "-q", "--bare", "-b", "main")
-        self.a = make_store(TREE_SPEC)
+        self.a = make_store(TREE)
         quietly(remote, self.a, self.bare)
         self.b = os.path.join(tempfile.mkdtemp(prefix="bcontext-clone-"), "store")
         quietly(clone, self.bare, self.b)
@@ -220,22 +220,22 @@ class Starting(unittest.TestCase):
         self.assertEqual(log(d), ["the first node", "a new tree"])
 
     def test_init_never_writes_over_a_store(self):
-        d = make_store(TREE_SPEC)
+        d = make_store(TREE)
         with self.assertRaisesRegex(SystemExit, "not empty"):
             quietly(init, d, "again")
 
 
 class Room(unittest.TestCase):
     def test_a_node_with_room_says_nothing(self):
-        svc = service(make_store(TREE_SPEC))
+        svc = service(make_store(TREE))
         self.assertEqual(descend(svc, "a")["room"], [])
 
     def test_a_full_node_says_how_full(self):
-        svc = service(make_store(TREE_SPEC, limits={"max_chars": 6}))
+        svc = service(make_store(TREE, limits={"max_chars": 6}))
         self.assertIn("6 of 6 characters are used", descend(svc, "a")["room"])
 
     def test_a_node_that_takes_no_child_says_why(self):
-        svc = service(make_store(TREE_SPEC, limits={"max_children": 2, "branching": 2}))
+        svc = service(make_store(TREE, limits={"max_children": 2, "branching": 2}))
         room = descend(svc, "a")["room"]
         self.assertEqual(len(room), 1)
         self.assertIn("a new child here would be refused: a would have 3 children", room[0])

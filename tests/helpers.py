@@ -64,4 +64,4 @@ def status(d):
                           capture_output=True, text=True, check=True).stdout
 
 
-TREE_SPEC = {"": "root", "a": "a text", "a/x": "x text", "a/y": "y text", "b": "b text"}
+TREE = {"": "root", "a": "a text", "a/x": "x text", "a/y": "y text", "b": "b text"}

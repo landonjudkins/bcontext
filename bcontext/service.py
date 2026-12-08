@@ -1,3 +1,5 @@
+"""The rules: what a session may read, what it must have read to write, and the writes themselves."""
+
 import contextlib
 import os
 import re
@@ -11,10 +13,11 @@ VERDICTS = ("answered", "routed", "partly", "missed")
 
 
 class Refused(Exception):
-    pass
+    """A read or write the rules do not allow, with what would make it allowed."""
 
 
 class Search:
+    """One descent from the root: the nodes it has read and the last one."""
     def __init__(self):
         self.id = secrets.token_hex(3)
         self.read = set()
@@ -22,6 +25,7 @@ class Search:
 
 
 class Service:
+    """One session's view of a store: its searches and the versions it has read."""
     def __init__(self, store):
         self.store = store
         self.ledger = {}
@@ -73,10 +77,8 @@ class Service:
             self.store.fetch()
         with self.store.locked():
             if starting:
-                try:
+                with contextlib.suppress(StoreError):
                     ahead = self.store.sync()
-                except StoreError:
-                    pass
             tree = self.store.load()
             node = self._node(tree, path)
             if path and parent_of(path) not in s.read:
@@ -91,10 +93,9 @@ class Service:
             verdict = self._verdict(s, previous_verdict)
             if verdict is not None:
                 self._journal_verdict(s, verdict)
-            came_from = s.last if s.last is not None else None
             self.store.journal_append(path, "\t".join([
                 "visit", s.id, node.version[:8],
-                "from " + show(came_from) if came_from is not None else "start", reason]))
+                "from " + show(s.last) if s.last is not None else "start", reason]))
             s.read.add(path)
             s.last = path
             self.ledger[path] = node.version
@@ -210,7 +211,7 @@ class Service:
         for n in also:
             missing = self._unread(list(reversed(n.ancestors())) + [n])
             if missing:
-                problems.append(f"read at their current versions: " + ", ".join(show(p) for p in missing))
+                problems.append("read at their current versions: " + ", ".join(show(p) for p in missing))
         seen = set()
         for n in nodes:
             if n is not None and n.key not in seen:

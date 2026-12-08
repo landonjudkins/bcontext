@@ -1,3 +1,5 @@
+"""The store: a git repository holding one folder per node."""
+
 import contextlib
 import os
 import subprocess
@@ -15,10 +17,11 @@ from .tree import (JOURNAL_FILE, NAME, TEXT_FILE, Node, Tree, join, name_of, par
 
 
 class StoreError(Exception):
-    pass
+    """A store that cannot be used, or a git command that failed."""
 
 
 class Store:
+    """Reads and writes a store's folders and commits, and keeps it in step with its remote."""
     def __init__(self, directory):
         self.dir = os.path.abspath(os.path.expanduser(directory))
         if not os.path.isdir(os.path.join(self.dir, ".git")):
@@ -51,6 +54,7 @@ class Store:
         return None
 
     def sync(self):
+        """Bring in the remote's commits; return whether this machine has commits to push."""
         if not self.upstream():
             return False
         if self.git("merge", "--ff-only", "-q", "@{u}", check=False).returncode != 0:
@@ -64,6 +68,7 @@ class Store:
         return self.push() if self.sync() else None
 
     def rebase(self):
+        """Replay this machine's commits onto the remote's, or put everything back and refuse."""
         by_hand = "nothing can be written until the store and its remote are reconciled by hand"
         if self.dirty():
             raise StoreError(f"the store has diverged from its remote and has changes made outside "
@@ -83,6 +88,7 @@ class Store:
                              + "; ".join(broken) + f"; {by_hand}")
 
     def load_at(self, commit):
+        """Load the tree as it was at a commit."""
         names = self.git("ls-tree", "-r", "--name-only", commit).stdout.split("\n")
         texts = {}
         for n in names:
@@ -103,6 +109,7 @@ class Store:
 
     @contextlib.contextmanager
     def locked(self):
+        """Hold the store's lock, which orders the writes of every process."""
         with open(os.path.join(self.dir, ".git", "bcontext.lock"), "a+") as f:
             if fcntl is not None:
                 fcntl.flock(f, fcntl.LOCK_EX)
@@ -146,6 +153,7 @@ class Store:
             self._load_children(child, sub)
 
     def strays(self):
+        """Files and folders that are not part of any node."""
         out = []
         for folder, dirs, files in os.walk(self.dir):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
@@ -198,6 +206,7 @@ class Store:
         return "\n".join(line for line in out.split("\n") if not line.startswith(noise))
 
     def changed_below_since(self, path, commit):
+        """Paths of nodes below path whose text changed after commit."""
         prefix = join(split(path))
         spec = (prefix + "/") if prefix else "."
         names = self.git("diff", "--name-only", commit, "HEAD", "--", spec).stdout.split("\n") if commit else []

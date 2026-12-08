@@ -5,9 +5,9 @@ import tempfile
 import unittest
 
 from bcontext.cli import main
-from bcontext.config import ConfigError, load
+from bcontext.config import Config, ConfigError, Refusal, load, render
 
-from helpers import TREE_SPEC, make_store
+from helpers import TREE, make_store
 
 
 def settings(text):
@@ -27,6 +27,10 @@ class Settings(unittest.TestCase):
                           "[[refuse]]\npattern = 'x+'\nmessage = 'no x'\nexcept_under = ['a']\n"))
         self.assertEqual((c.limits.max_children, c.limits.branching, c.qualify.stale), (4, 2.0, False))
         self.assertEqual(c.refuse[0].except_under, ["a"])
+
+    def test_written_settings_read_back_whatever_the_text_holds(self):
+        awkward = Refusal(r"it's \"quoted\" \d+", 'say "no"\tthere\\', ["a-b", "c"])
+        self.assertEqual(load(settings(render(Config(refuse=[awkward])))).refuse, [awkward])
 
     def test_an_unknown_setting_names_the_nearest(self):
         self.refused("[limits]\nmax_child = 6\n", r"\[limits\] has no setting max_child; did you mean max_children\?")
@@ -55,9 +59,8 @@ class Settings(unittest.TestCase):
 
 class OneLineErrors(unittest.TestCase):
     def said(self, *argv):
-        with contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit) as caught:
-                main(list(argv))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            main(list(argv))
         return str(caught.exception.code)
 
     def test_serving_a_folder_that_is_not_a_store(self):
@@ -65,7 +68,7 @@ class OneLineErrors(unittest.TestCase):
         self.assertRegex(said, r"^bcontext: .* is not a bcontext store: it has no git repository$")
 
     def test_serving_a_store_with_bad_settings(self):
-        d = make_store(TREE_SPEC)
+        d = make_store(TREE)
         with open(os.path.join(d, "bcontext.toml"), "a") as f:
             f.write("oops = 1\n")
         said = self.said("serve", "--store", d)

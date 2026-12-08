@@ -1,3 +1,5 @@
+"""The bcontext command: serve a store, or make one by init, import or clone."""
+
 import argparse
 import os
 import re
@@ -11,6 +13,7 @@ from .tree import NAME, TEXT_FILE, describe, violations
 
 
 def import_tree(source, target, drop=None, config_file=None):
+    """Copy a folder-per-node tree into a new store, leaving behind anything that is not a node."""
     source = os.path.abspath(os.path.expanduser(source))
     target = os.path.abspath(os.path.expanduser(target))
     if not os.path.isfile(os.path.join(source, TEXT_FILE)):
@@ -50,6 +53,7 @@ def import_tree(source, target, drop=None, config_file=None):
 
 
 def seal(target, message, config_file=None):
+    """Write a new store's settings and ignore file, and make its first commit."""
     with open(os.path.join(target, ".gitignore"), "w", newline="\n") as fh:
         fh.write(".journal\n")
     if config_file:
@@ -58,7 +62,8 @@ def seal(target, message, config_file=None):
         with open(os.path.join(target, CONFIG_FILE), "w", newline="\n") as fh:
             fh.write(render(Config()))
     for args in (["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["add", "-A", "."]):
-        done = subprocess.run(["git", "-C", target, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        done = subprocess.run(["git", "-C", target, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
         if done.returncode != 0:
             raise StoreError(f"git {args[0]} failed in {target}: {done.stderr.strip()}")
     store = Store(target)
@@ -77,6 +82,7 @@ def init(target, text, config_file=None):
 
 
 def report(target):
+    """Print every limit the store already breaks."""
     store = Store(target)
     tree = store.load()
     lim = store.config.limits

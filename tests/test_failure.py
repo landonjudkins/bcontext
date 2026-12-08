@@ -5,9 +5,9 @@ import unittest
 
 from bcontext.service import Refused
 
-from helpers import descend, log, make_store, service
+from helpers import TREE, descend, log, make_store, service
 
-TREE = {"": "root", "a": "a text", "a/x": "x text", "a/y": "y text", "b": "b text", "b/z": "z text"}
+SPEC = TREE | {"b/z": "z text"}
 
 
 def git(d, *args):
@@ -16,7 +16,7 @@ def git(d, *args):
 
 class AFailedCommitWritesNothing(unittest.TestCase):
     def setUp(self):
-        self.d = make_store(TREE)
+        self.d = make_store(SPEC)
         self.svc = service(self.d)
         self.hook = os.path.join(self.d, ".git", "hooks", "pre-commit")
         with open(self.hook, "w") as f:
@@ -66,7 +66,7 @@ class AFailedCommitWritesNothing(unittest.TestCase):
 
 class NoGitIdentity(unittest.TestCase):
     def test_a_write_commits_under_bcontext_when_git_knows_nobody(self):
-        d = make_store(TREE)
+        d = make_store(SPEC)
         saved = dict(os.environ)
         try:
             for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):

@@ -5,9 +5,7 @@ from bcontext.config import Limits
 from bcontext.service import Refused
 from bcontext.tree import allowed_height
 
-from helpers import DATE, descend, log, make_store, read_all, service, status
-
-TREE = {"": "root", "a": "a text", "a/x": "x text", "a/y": "y text", "b": "b text"}
+from helpers import DATE, TREE, descend, log, make_store, read_all, service, status
 
 
 def chain(n):
@@ -20,7 +18,7 @@ def chain(n):
 
 
 class Allowances(unittest.TestCase):
-    def test_the_proposal_table(self):
+    def test_how_deep_a_subtree_of_each_size_may_be(self):
         lim = Limits()
         want = {2: 3, 3: 3, 4: 4, 9: 4, 10: 5, 25: 5, 26: 6, 64: 6, 65: 7, 162: 7, 163: 8, 405: 8}
         self.assertEqual({n: allowed_height(n, lim) for n in want}, want)

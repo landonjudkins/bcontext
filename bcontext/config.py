@@ -1,3 +1,5 @@
+"""A store's settings, read from and written to its bcontext.toml."""
+
 import difflib
 import os
 import re
@@ -9,6 +11,7 @@ CONFIG_FILE = "bcontext.toml"
 
 @dataclass
 class Limits:
+    """Limits every write is held to: size, children, depth and balance."""
     max_children: int = 6
     max_chars: int = 6000
     max_depth: int = 8
@@ -19,6 +22,7 @@ class Limits:
 
 @dataclass
 class Qualify:
+    """What a session must have read before it may write a node."""
     stale: bool = True
     window: int = 1
     catch_up: int = 2
@@ -28,6 +32,7 @@ class Qualify:
 
 @dataclass
 class Refusal:
+    """A text pattern refused in every node outside the named branches."""
     pattern: str
     message: str
     except_under: list = field(default_factory=list)
@@ -41,13 +46,14 @@ class Refusal:
 
 @dataclass
 class Config:
+    """All of a store's settings."""
     limits: Limits = field(default_factory=Limits)
     qualify: Qualify = field(default_factory=Qualify)
     refuse: list = field(default_factory=list)
 
 
 class ConfigError(Exception):
-    pass
+    """A settings file that cannot be used, with the setting at fault."""
 
 
 RANGES = {
@@ -108,6 +114,7 @@ def _refusal(path, i, raw):
 
 
 def load(store_dir):
+    """Read a store's settings, or the defaults if it has none."""
     path = os.path.join(store_dir, CONFIG_FILE)
     if not os.path.exists(path):
         return Config()
@@ -131,6 +138,7 @@ def load(store_dir):
 
 
 def render(config):
+    """Write settings as the text of a bcontext.toml."""
     lim, q = config.limits, config.qualify
     lines = [
         "[limits]",
@@ -149,6 +157,18 @@ def render(config):
         f"mastery_target = {q.mastery_target}",
     ]
     for r in config.refuse:
-        lines += ["", "[[refuse]]", f"pattern = '{r.pattern}'", f"message = \"{r.message}\"",
-                  "except_under = [" + ", ".join(f'"{p}"' for p in r.except_under) + "]"]
+        lines += ["", "[[refuse]]", f"pattern = {_quote(r.pattern)}", f"message = {_quote(r.message)}",
+                  "except_under = [" + ", ".join(_quote(p) for p in r.except_under) + "]"]
     return "\n".join(lines) + "\n"
+
+
+def _quote(text):
+    out = []
+    for c in text:
+        if c in '"\\':
+            out.append("\\" + c)
+        elif ord(c) < 32 or ord(c) == 127:
+            out.append(f"\\u{ord(c):04x}")
+        else:
+            out.append(c)
+    return '"' + "".join(out) + '"'

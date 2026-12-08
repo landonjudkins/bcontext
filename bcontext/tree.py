@@ -1,3 +1,5 @@
+"""The tree in memory, and the limits it is judged by."""
+
 import hashlib
 import itertools
 import re
@@ -10,6 +12,7 @@ _keys = itertools.count(1)
 
 
 def version_of(text):
+    """A node's version: the git blob hash of its text."""
     data = text.encode("utf-8")
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
@@ -36,6 +39,7 @@ def show(path):
 
 
 class Node:
+    """One node: its name, text, parent and children."""
     __slots__ = ("key", "name", "text", "parent", "children")
 
     def __init__(self, name, text, key=None):
@@ -111,6 +115,7 @@ class Node:
 
 
 class Tree:
+    """A tree of nodes from its root."""
     def __init__(self, root):
         self.root = root
 
@@ -130,6 +135,7 @@ class Tree:
 
 
 def shallowest(n, branching):
+    """The fewest levels that can hold n nodes when each has branching children."""
     levels, holds = 1, 1.0
     while holds < n - 1e-9:
         levels += 1
@@ -138,10 +144,12 @@ def shallowest(n, branching):
 
 
 def allowed_height(n, limits):
+    """How many levels deep a subtree of n nodes may be."""
     return shallowest(n, limits.branching) + limits.slack
 
 
 def violations(tree, limits):
+    """Every broken limit in the tree, keyed by kind and node, with how far it is broken."""
     found = {}
     for node in tree.nodes():
         kids = len(node.children)
@@ -174,6 +182,7 @@ def describe(kind, node, limits):
 
 
 def worsened(before, after, limits):
+    """Descriptions of each limit a change breaks more than before, matching nodes by identity."""
     old = violations(before, limits)
     new = violations(after, limits)
     by_key = {n.key: n for n in after.nodes()}
@@ -185,6 +194,7 @@ def worsened(before, after, limits):
 
 
 def worsened_between(before, after, limits):
+    """Descriptions of each limit a change breaks more than before, matching nodes by path."""
     def by_path(tree):
         nodes = {n.key: n for n in tree.nodes()}
         return {(kind, nodes[key].path): (amount, nodes[key])
