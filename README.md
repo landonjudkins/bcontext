@@ -45,12 +45,6 @@ uv tool install bcontext
 pipx install bcontext
 ```
 
-Until the first release is on PyPI, install it from the repository instead:
-
-```bash
-uv tool install git+https://github.com/landonjudkins/bcontext
-```
-
 Make a store holding only a root, and, if the tree should follow you across machines, give it an
 empty git repository as its remote:
 
