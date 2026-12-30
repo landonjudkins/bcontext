@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`bcontext set <store> <setting> <value>`** changes one setting, as a commit, and pushes it.
+
 ## 0.1.0 — 2026-12-09
 
 The first release.

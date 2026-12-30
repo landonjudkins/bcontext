@@ -104,7 +104,8 @@ Every write takes a one-line reason, which becomes its commit message.
 ## Settings
 
 A store's `bcontext.toml` holds its rules, and the server refuses to start on one it cannot read,
-naming the setting. These are the defaults:
+naming the setting. `bcontext set <store> max_children 8` changes one, as a commit; a server already
+running keeps the old value until it restarts. These are the defaults:
 
 ```toml
 [limits]

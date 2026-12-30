@@ -5,9 +5,11 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
+from dataclasses import fields
 
 from . import __version__
-from .config import CONFIG_FILE, Config, ConfigError, render
+from .config import CONFIG_FILE, Config, ConfigError, load, render
 from .store import Store, StoreError
 from .tree import NAME, TEXT_FILE, describe, violations
 
@@ -117,6 +119,43 @@ def clone(url, target):
     report(target)
 
 
+def change(target, name, value):
+    """Change one setting of a store, as a commit, and push it."""
+    store = Store(target)
+    with store.locked():
+        if store.dirty():
+            raise StoreError(f"{store.dir} has changes made outside bcontext; nothing was changed")
+        failed = store.pull()
+        if failed:
+            raise StoreError(f"{failed}; nothing was changed")
+        config = load(store.dir)
+        section = next((s for s in (config.limits, config.qualify) if hasattr(s, name)), None)
+        if section is None:
+            known = [f.name for s in (config.limits, config.qualify) for f in fields(s)]
+            raise ConfigError(f"there is no setting {name}; the settings are {', '.join(known)}")
+        was = getattr(section, name)
+        try:
+            setattr(section, name, tomllib.loads(f"value = {value}")["value"])
+        except (tomllib.TOMLDecodeError, KeyError):
+            raise ConfigError(f"{name} cannot be {value!r}") from None
+        if getattr(section, name) == was:
+            print(f"{name} is already {value}")
+            return
+        try:
+            with open(os.path.join(store.dir, CONFIG_FILE), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(render(config))
+            store.config = load(store.dir)
+            store.commit(f"{name} from {was} to {value}")
+        except (ConfigError, StoreError):
+            store.discard()
+            raise
+        failed = store.push()
+    print(f"{name} is now {value}, from {was}; a server already running keeps the old value until it restarts")
+    if failed:
+        print(f"the change is committed here but was not pushed: {failed}")
+    report(target)
+
+
 def main(argv=None):
     try:
         run(argv)
@@ -146,6 +185,10 @@ def run(argv):
     cln = sub.add_parser("clone", help="make a store on this machine from a remote")
     cln.add_argument("url")
     cln.add_argument("store")
+    chg = sub.add_parser("set", help="change one of a store's settings")
+    chg.add_argument("store")
+    chg.add_argument("name", help="the setting, such as max_children")
+    chg.add_argument("value")
     args = parser.parse_args(argv)
     if args.command == "serve":
         if not args.store:
@@ -158,5 +201,7 @@ def run(argv):
         import_tree(args.source, args.store, args.drop, args.config)
     elif args.command == "remote":
         remote(args.store, args.url)
+    elif args.command == "set":
+        change(args.store, args.name, args.value)
     else:
         clone(args.url, args.store)
